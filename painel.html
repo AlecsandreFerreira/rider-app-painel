@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RiderApp — Painel de Parceiros & Administração</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-alt: #0b1220;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #22c55e;
+      --accent-dark: #16a34a;
+      --warning: #eab308;
+      --danger: #ef4444;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px 16px 64px;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-badge {
+      background: rgba(34, 197, 94, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(34, 197, 94, 0.4);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.85rem;
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    h2 { margin: 0 0 12px; font-size: 1.15rem; }
+    h3 { margin: 0 0 10px; font-size: 1rem; }
+    p { margin: 0 0 10px; color: var(--muted); font-size: 0.92rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    .login-box { max-width: 480px; margin: 40px auto; }
+    .grid-kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .kpi span { display: block; font-size: 0.8rem; color: var(--muted); }
+    .kpi strong { display: block; font-size: 1.35rem; margin-top: 4px; color: var(--text); }
+    .kpi.highlight strong { color: var(--accent); }
+    .kpi.warn strong { color: var(--warning); }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+    }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card-alt);
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+    input:focus, select:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      transition: opacity 0.15s ease, transform 0.1s ease;
+    }
+    button:hover { opacity: 0.92; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); color: #052e16; }
+    .btn-outline { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .btn-warn { background: var(--warning); color: #1e1b04; }
+    .btn-danger { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+    .btn-sm { padding: 6px 10px; font-size: 0.8rem; }
+    .actions-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+    .tag {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+    .tag-yt { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+    .tag-driver { background: rgba(59, 130, 246, 0.18); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4); }
+    .tag-paid { background: rgba(34, 197, 94, 0.18); color: #86efac; }
+    .tag-pending { background: rgba(234, 179, 8, 0.18); color: #fde047; }
+    .tag-refunded { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; }
+    .hidden { display: none !important; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #052e16;
+      color: #bbf7d0;
+      border: 1px solid var(--accent);
+      padding: 12px 18px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      z-index: 1000;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.75);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 900;
+    }
+    .modal {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      max-width: 420px;
+      width: 100%;
+      text-align: center;
+    }
+    .qr-preview-box {
+      background: #ffffff;
+      padding: 16px;
+      border-radius: 14px;
+      display: inline-block;
+      margin: 12px 0;
+    }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+    .tab-btn {
+      background: var(--card);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .tab-btn.active {
+      background: rgba(34, 197, 94, 0.16);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+    .divider { height: 1px; background: var(--border); margin: 18px 0; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <h1>RiderApp • Parceiros & Admin</h1>
+        <span id="roleBadge" class="brand-badge hidden">Carregando...</span>
+      </div>
+      <div id="userHeaderActions" class="actions-row hidden" style="margin-top:0;">
+        <span id="userEmailLabel" style="font-size:0.85rem;color:var(--muted);"></span>
+        <button class="btn-outline btn-sm" onclick="refreshAll()">🔄 Atualizar</button>
+        <button class="btn-danger btn-sm" onclick="signOut()">Sair</button>
+      </div>
+    </header>
+
+    <!-- TELA DE LOGIN -->
+    <section id="loginSection" class="card login-box">
+      <h2>Entrar no Painel RiderApp</h2>
+      <p>Acesse como <strong>Administrador</strong> (gestão de YouTubers, PIX e Vouchers) ou como <strong>Parceiro</strong> (métricas, link e download de QR Code para vídeos).</p>
+
+      <div class="actions-row">
+        <button class="btn-primary" style="width:100%;padding:12px;" onclick="loginWithGoogle()">
+          🔵 Continuar com Google
+        </button>
+      </div>
+
+      <div class="divider"></div>
+      <p style="font-size:0.82rem;">Ou receba um código de acesso rápido por e-mail (funciona inclusive abrindo o arquivo direto no PC):</p>
+      <div style="display:grid;gap:10px;">
+        <div>
+          <label for="otpEmail">Seu E-mail</label>
+          <input id="otpEmail" type="email" placeholder="exemplo@gmail.com" />
+        </div>
+        <button id="btnSendOtp" class="btn-outline" onclick="sendEmailOtp()">✉️ Enviar Código / Link por E-mail</button>
+
+        <div id="otpVerifyBox" class="hidden" style="display:grid;gap:8px;margin-top:6px;">
+          <label for="otpToken">Código recebido no e-mail</label>
+          <input id="otpToken" type="text" placeholder="Digite o código de 6 dígitos" />
+          <button class="btn-primary" onclick="verifyEmailOtp()">Validar Código e Entrar</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ÁREA LOGADA -->
+    <main id="appSection" class="hidden">
+      <div id="viewSwitcher" class="tabs hidden">
+        <button id="tabAdminBtn" class="tab-btn active" onclick="switchTab('admin')">👑 Central Admin (YouTubers, PIX & Vouchers)</button>
+        <button id="tabPartnerBtn" class="tab-btn" onclick="switchTab('partner')">🎬 Minha Visão de Parceiro / Meu QR Code</button>
+      </div>
+
+      <!-- ================================================================ -->
+      <!-- ABA 1: VISÃO ADMINISTRADOR                                       -->
+      <!-- ================================================================ -->
+      <section id="adminView" class="hidden">
+        <div class="grid-kpis">
+          <div class="kpi"><span>Total de Motoristas</span><strong id="kpiTotalUsers">0</strong></div>
+          <div class="kpi"><span>Em Teste / Vale (≤28d)</span><strong id="kpiTrialUsers">0</strong></div>
+          <div class="kpi highlight"><span>Assinantes Premium</span><strong id="kpiPremiumUsers">0</strong></div>
+          <div class="kpi"><span>YouTubers / Indicadores</span><strong id="kpiPartnersCount">0 / 0</strong></div>
+          <div class="kpi warn"><span>PIX Pendente (Dia 20)</span><strong id="kpiPendingPix">R$ 0,00</strong></div>
+          <div class="kpi highlight"><span>PIX Já Pagos</span><strong id="kpiPaidPix">R$ 0,00</strong></div>
+        </div>
+
+        <!-- FORMULÁRIO CADASTRAR / EDITAR PARCEIRO YOUTUBER -->
+        <div class="card">
+          <h2 id="partnerFormTitle">🎬 Cadastrar ou Editar Parceiro / YouTuber</h2>
+          <p>Regras ativas: Cadastro inicial = <strong>10d</strong> • Código Parceiro = <strong>+12d</strong> • Voucher = <strong>+7d</strong> (Trava máxima de <strong>28 dias</strong>). YouTuber recebe <strong>25% do repasse líquido Google</strong> por até <strong>12 meses (1 ano)</strong> de cada indicado.</p>
+          <input type="hidden" id="formAffiliateId" value="" />
+          <div class="form-grid">
+            <div>
+              <label for="formCode">Código / Cupom (Ex: JOAOMOTO)</label>
+              <input id="formCode" type="text" placeholder="JOAOMOTO" style="text-transform:uppercase;" />
+            </div>
+            <div>
+              <label for="formName">Nome do Parceiro / Canal</label>
+              <input id="formName" type="text" placeholder="João Motovlog 99" />
+            </div>
+            <div>
+              <label for="formType">Tipo de Parceria</label>
+              <select id="formType" onchange="onPartnerTypeChange()">
+                <option value="youtuber">🎬 YouTuber (25% PIX até 1 ano)</option>
+                <option value="driver">🛵 Motorista (+60 dias grátis na 1ª assinatura)</option>
+              </select>
+            </div>
+            <div>
+              <label for="formEmail">E-mail Google do Parceiro (Opcional)</label>
+              <input id="formEmail" type="email" placeholder="canal@gmail.com" />
+            </div>
+            <div>
+              <label for="formPix">Chave PIX do Parceiro</label>
+              <input id="formPix" type="text" placeholder="CPF, CNPJ, E-mail, Celular..." />
+            </div>
+            <div>
+              <label for="formChannel">Link do Canal / Instagram</label>
+              <input id="formChannel" type="text" placeholder="https://youtube.com/@..." />
+            </div>
+            <div>
+              <label for="formBonusDays">Dias Extras pro Indicado (Padrão: 12)</label>
+              <input id="formBonusDays" type="number" min="0" max="28" value="12" />
+            </div>
+            <div id="boxCommissionPct">
+              <label for="formCommissionPct">% sobre Líquido Google (Padrão: 25%)</label>
+              <input id="formCommissionPct" type="number" step="0.5" min="0" max="100" value="25" />
+            </div>
+            <div id="boxMaxMonths">
+              <label for="formMaxMonths">Prazo Máximo Comissão (Meses: 12 = 1 ano)</label>
+              <input id="formMaxMonths" type="number" min="1" max="60" value="12" />
+            </div>
+            <div id="boxRewardDays" class="hidden">
+              <label for="formRewardDays">Dias Grátis Ganhos pelo Indicador (60 = 2m)</label>
+              <input id="formRewardDays" type="number" min="0" max="365" value="60" />
+            </div>
+            <div>
+              <label for="formActive">Status do Código</label>
+              <select id="formActive">
+                <option value="true">🟢 Ativo</option>
+                <option value="false">🔴 Pausado / Desativado</option>
+              </select>
+            </div>
+          </div>
+          <div class="actions-row">
+            <button class="btn-primary" onclick="savePartner()">💾 Salvar Parceiro</button>
+            <button class="btn-outline" onclick="resetPartnerForm()">Limpar Formulário</button>
+          </div>
+        </div>
+
+        <!-- TABELA DE PARCEIROS & BAIXA DE PIX -->
+        <div class="card">
+          <h2>📋 Parceiros Cadastrados, QR Codes & Fechamento de PIX</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Parceiro / Tipo</th>
+                  <th>Indicados</th>
+                  <th>Pagantes</th>
+                  <th>Chave PIX</th>
+                  <th>Pendente / Pago</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="partnersTableBody">
+                <tr><td colspan="7" style="color:var(--muted);">Carregando parceiros...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- VOUCHERS (+7 DIAS) -->
+        <div class="card">
+          <h2>🎟️ Vales-Assinatura Promocionais (Padrão: +7 Dias / 1 Semana)</h2>
+          <p>Vales comuns respeitam automaticamente a trava máxima de <strong>28 dias gratuitos</strong> por conta.</p>
+          <div class="form-grid">
+            <div>
+              <label for="vCode">Código do Vale</label>
+              <input id="vCode" type="text" placeholder="SEMANA7" style="text-transform:uppercase;" />
+            </div>
+            <div>
+              <label for="vDesc">Descrição</label>
+              <input id="vDesc" type="text" placeholder="Campanha Grupo WhatsApp +7 dias" />
+            </div>
+            <div>
+              <label for="vDays">Dias Concedidos (Padrão: 7)</label>
+              <input id="vDays" type="number" min="1" max="365" value="7" />
+            </div>
+            <div>
+              <label for="vMaxUses">Limite de Usos</label>
+              <input id="vMaxUses" type="number" min="1" value="100" />
+            </div>
+            <div>
+              <label for="vBypass">Regra do Teto de 28 Dias</label>
+              <select id="vBypass">
+                <option value="false">🔒 Respeitar teto máx. de 28 dias (Recomendado)</option>
+                <option value="true">🔓 Cortesia VIP (Ignorar teto de 28 dias)</option>
+              </select>
+            </div>
+          </div>
+          <div class="actions-row">
+            <button class="btn-primary" onclick="saveVoucher()">➕ Criar / Atualizar Vale</button>
+          </div>
+          <div class="table-wrap" style="margin-top:16px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Descrição</th>
+                  <th>Dias</th>
+                  <th>Usos</th>
+                  <th>Teto 28d</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="vouchersTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- EXTRATO RECENTE REVENUECAT -->
+        <div class="card">
+          <h2>💸 Últimas Comissões e Bônus Gerados (Webhook RevenueCat)</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>Parceiro</th>
+                  <th>Evento / Parcela</th>
+                  <th>Bruto / Líq. Loja</th>
+                  <th>Recompensa</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="commissionsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- ABA 2: VISÃO DO PARCEIRO / YOUTUBER                              -->
+      <!-- ================================================================ -->
+      <section id="partnerView" class="hidden">
+        <div class="card">
+          <h2 id="myPartnerTitle">🎬 Meu Painel de Parceiro</h2>
+          <p id="myPartnerRuleDesc"></p>
+
+          <div class="grid-kpis" style="margin-top:14px;">
+            <div class="kpi highlight">
+              <span>Meu Código</span>
+              <strong id="myCode" class="mono">---</strong>
+            </div>
+            <div class="kpi">
+              <span>Total Indicados</span>
+              <strong id="myTotalRef">0</strong>
+            </div>
+            <div class="kpi">
+              <span>Em Período de Teste</span>
+              <strong id="myTrialRef">0</strong>
+            </div>
+            <div class="kpi highlight">
+              <span id="myPaidRefLabel">Assinantes Ativos</span>
+              <strong id="myPaidRef">0</strong>
+            </div>
+            <div id="myPendingPixCard" class="kpi warn">
+              <span>PIX Pendente (Dia 20)</span>
+              <strong id="myPendingPix">R$ 0,00</strong>
+            </div>
+            <div id="myPaidPixCard" class="kpi highlight">
+              <span>Total PIX Recebido</span>
+              <strong id="myPaidPix">R$ 0,00</strong>
+            </div>
+            <div id="myFreeDaysCard" class="kpi highlight hidden">
+              <span>Dias Grátis Ganhos</span>
+              <strong id="myFreeDays">+0 dias</strong>
+            </div>
+          </div>
+
+          <div class="actions-row">
+            <button class="btn-primary" onclick="openMyQrModal()">📱 Ver QR Code & Baixar PNG para Vídeo</button>
+            <button class="btn-outline" onclick="copyMyPlayStoreLink()">🔗 Copiar Meu Link da Google Play</button>
+          </div>
+
+          <div id="myPixEditSection" style="margin-top:20px;">
+            <div class="divider"></div>
+            <h3>💸 Minha Chave PIX para Recebimento (Todo dia 20)</h3>
+            <div style="display:flex;gap:10px;max-width:520px;flex-wrap:wrap;">
+              <input id="myPixInput" type="text" placeholder="CPF, CNPJ, E-mail, Telefone ou Chave Aleatória" style="flex:1;" />
+              <button class="btn-primary" onclick="saveMyPixKey()">Salvar PIX</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>📄 Meu Histórico Recente de Conversões</h2>
+          <p>Em conformidade com a LGPD, dados pessoais dos motoristas não são exibidos.</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>Tipo</th>
+                  <th>Parcela</th>
+                  <th>Comissão / Bônus</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="myRewardsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL DE QR CODE & DOWNLOAD PNG 1080x1350 -->
+  <div id="qrModal" class="modal-backdrop hidden" onclick="if(event.target===this)closeQrModal()">
+    <div class="modal">
+      <h2 id="qrModalTitle">QR Code do Parceiro</h2>
+      <p id="qrModalDesc">Escaneando este QR Code, o motorista abre direto a Google Play já com o código aplicado automaticamente.</p>
+      <div id="qrPreviewContainer" class="qr-preview-box"></div>
+      <div style="margin:8px 0 16px;">
+        <span id="qrModalCodeBadge" class="brand-badge mono"></span>
+      </div>
+      <div class="actions-row" style="justify-content:center;">
+        <button class="btn-primary" onclick="downloadPosterPng()">🖼️ Baixar Arte PNG (1080×1350 p/ Vídeo)</button>
+        <button class="btn-outline" onclick="copyModalLink()">Copiar Link</button>
+        <button class="btn-outline" onclick="closeQrModal()">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastBox" class="toast hidden"></div>
+
+  <script>
+    const SUPABASE_URL = "https://yfhkghajwecmgawmyzce.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_W9b73z2v0b19ykwhSFzXjQ_QLXQ4yKg";
+    const APP_PACKAGE = "com.havoc.riderapp";
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let currentSession = null;
+    let isAdminUser = false;
+    let cachedPartners = [];
+    let myPartnerData = null;
+    let activeQrState = { code: "", bonusDays: 12 };
+
+    function showToast(msg) {
+      const el = document.getElementById("toastBox");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 4200);
+    }
+
+    function formatBrl(val) {
+      return Number(val || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function formatDate(iso) {
+      if (!iso) return "-";
+      return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
+    }
+
+    function buildPlayStoreUrl(code) {
+      return `https://play.google.com/store/apps/details?id=${APP_PACKAGE}&referrer=${encodeURIComponent(String(code).trim().toUpperCase())}`;
+    }
+
+    async function loginWithGoogle() {
+      if (window.location.protocol === "file:") {
+        showToast("Para login Google OAuth hospede no GitHub Pages/localhost, ou use o código por e-mail abaixo!");
+        return;
+      }
+      const redirectUrl = window.location.origin + window.location.pathname;
+      const { error } = await sb.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: redirectUrl }
+      });
+      if (error) showToast("Erro no login Google: " + error.message);
+    }
+
+    async function sendEmailOtp() {
+      const email = document.getElementById("otpEmail").value.trim();
+      if (!email) { showToast("Informe seu e-mail."); return; }
+      const btn = document.getElementById("btnSendOtp");
+      btn.disabled = true;
+      const opts = window.location.protocol === "file:" ? {} : { emailRedirectTo: window.location.origin + window.location.pathname };
+      const { error } = await sb.auth.signInWithOtp({ email, options: opts });
+      btn.disabled = false;
+      if (error) {
+        showToast("Erro ao enviar código: " + error.message);
+      } else {
+        document.getElementById("otpVerifyBox").classList.remove("hidden");
+        showToast("Verifique seu e-mail! Digite o código recebido ou clique no link.");
+      }
+    }
+
+    async function verifyEmailOtp() {
+      const email = document.getElementById("otpEmail").value.trim();
+      const token = document.getElementById("otpToken").value.trim();
+      if (!email || !token) { showToast("Informe o e-mail e o código."); return; }
+      const { error } = await sb.auth.verifyOtp({ email, token, type: "email" });
+      if (error) showToast("Código inválido ou expirado: " + error.message);
+    }
+
+    async function signOut() {
+      await sb.auth.signOut();
+      window.location.reload();
+    }
+
+    function switchTab(tab) {
+      const adminView = document.getElementById("adminView");
+      const partnerView = document.getElementById("partnerView");
+      const tabAdminBtn = document.getElementById("tabAdminBtn");
+      const tabPartnerBtn = document.getElementById("tabPartnerBtn");
+
+      if (tab === "admin" && isAdminUser) {
+        adminView.classList.remove("hidden");
+        partnerView.classList.add("hidden");
+        tabAdminBtn.classList.add("active");
+        tabPartnerBtn.classList.remove("active");
+      } else {
+        adminView.classList.add("hidden");
+        partnerView.classList.remove("hidden");
+        tabAdminBtn.classList.remove("active");
+        tabPartnerBtn.classList.add("active");
+      }
+    }
+
+    function onPartnerTypeChange() {
+      const type = document.getElementById("formType").value;
+      const isYt = type === "youtuber";
+      document.getElementById("boxCommissionPct").classList.toggle("hidden", !isYt);
+      document.getElementById("boxMaxMonths").classList.toggle("hidden", !isYt);
+      document.getElementById("boxRewardDays").classList.toggle("hidden", isYt);
+    }
+
+    async function refreshAll() {
+      if (!currentSession) return;
+
+      // 1. Tenta carregar visão Admin (validada no PostgreSQL via public.is_admin())
+      const { data: adminData } = await sb.rpc("admin_get_overview_dashboard");
+      isAdminUser = Boolean(adminData && adminData.success);
+
+      // 2. Carrega visão individual de parceiro do usuário logado
+      const { data: partnerRes } = await sb.rpc("get_or_create_my_partner_dashboard");
+      if (partnerRes && partnerRes.success) {
+        myPartnerData = partnerRes;
+        renderMyPartnerView(partnerRes);
+      }
+
+      const roleBadge = document.getElementById("roleBadge");
+      roleBadge.classList.remove("hidden");
+
+      if (isAdminUser) {
+        roleBadge.textContent = "👑 Administrador";
+        document.getElementById("viewSwitcher").classList.remove("hidden");
+        renderAdminDashboard(adminData);
+        switchTab("admin");
+      } else {
+        const isYt = myPartnerData?.affiliate?.partner_type === "youtuber";
+        roleBadge.textContent = isYt ? "🎬 Parceiro Oficial" : "🛵 Motorista Indicador";
+        document.getElementById("viewSwitcher").classList.add("hidden");
+        switchTab("partner");
+      }
+    }
+
+    function renderAdminDashboard(data) {
+      const k = data.kpis || {};
+      document.getElementById("kpiTotalUsers").textContent = k.total_users ?? 0;
+      document.getElementById("kpiTrialUsers").textContent = k.trial_or_voucher_users ?? 0;
+      document.getElementById("kpiPremiumUsers").textContent = k.premium_users ?? 0;
+      document.getElementById("kpiPartnersCount").textContent = `${k.youtuber_partners ?? 0} YT / ${k.driver_referrers ?? 0} Mot.`;
+      document.getElementById("kpiPendingPix").textContent = "R$ " + formatBrl(k.pending_pix_brl);
+      document.getElementById("kpiPaidPix").textContent = "R$ " + formatBrl(k.paid_pix_brl);
+
+      cachedPartners = data.partners || [];
+      const pBody = document.getElementById("partnersTableBody");
+      if (cachedPartners.length === 0) {
+        pBody.innerHTML = `<tr><td colspan="7" style="color:var(--muted);">Nenhum parceiro cadastrado ainda.</td></tr>`;
+      } else {
+        pBody.innerHTML = cachedPartners.map(p => {
+          const isYt = p.partner_type === "youtuber";
+          const typeBadge = isYt
+            ? `<span class="tag tag-yt">YouTuber ${p.commission_percent}% (${p.commission_max_months}m)</span>`
+            : `<span class="tag tag-driver">Motorista (+${p.reward_free_days}d)</span>`;
+          const statusDot = p.is_active ? "🟢" : "🔴";
+          const pixCell = p.pix_key
+            ? `<span class="mono" style="font-size:0.8rem;">${escapeHtml(p.pix_key)}</span> <button class="btn-outline btn-sm" onclick="copyText('${escapeJs(p.pix_key)}','Chave PIX copiada!')">Copiar</button>`
+            : `<span style="color:var(--muted);">-</span>`;
+          const rewardCell = isYt
+            ? `<strong style="color:var(--warning);">R$ ${formatBrl(p.pending_brl)}</strong> / <span style="color:var(--accent);">R$ ${formatBrl(p.paid_brl)}</span>`
+            : `<span style="color:var(--accent);">+${p.free_days_earned} dias</span>`;
+          const payBtn = (isYt && Number(p.pending_brl) > 0)
+            ? `<button class="btn-warn btn-sm" onclick="markPartnerPaid('${p.id}', '${escapeJs(p.display_name)}', '${formatBrl(p.pending_brl)}')">✅ Pagar PIX</button>`
+            : "";
+
+          return `<tr>
+            <td class="mono">${statusDot} ${escapeHtml(p.code)}</td>
+            <td><strong>${escapeHtml(p.display_name)}</strong><br/><span style="font-size:0.78rem;color:var(--muted);">${escapeHtml(p.email || "Sem login vinculado")}</span><br/>${typeBadge}</td>
+            <td>${p.total_referrals}</td>
+            <td><strong>${p.active_paid_referrals}</strong></td>
+            <td>${pixCell}</td>
+            <td>${rewardCell}</td>
+            <td>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn-outline btn-sm" onclick="openQrModal('${escapeJs(p.code)}', ${p.bonus_trial_days || 12})">📱 QR</button>
+                <button class="btn-outline btn-sm" onclick="editPartner('${p.id}')">✏️</button>
+                ${payBtn}
+              </div>
+            </td>
+          </tr>`;
+        }).join("");
+      }
+
+      const vouchers = data.vouchers || [];
+      const vBody = document.getElementById("vouchersTableBody");
+      vBody.innerHTML = vouchers.length === 0
+        ? `<tr><td colspan="6" style="color:var(--muted);">Nenhum vale cadastrado.</td></tr>`
+        : vouchers.map(v => `<tr>
+            <td class="mono">${escapeHtml(v.code)}</td>
+            <td>${escapeHtml(v.description || "-")}</td>
+            <td>+${v.days_granted}d</td>
+            <td>${v.used_count} / ${v.max_uses}</td>
+            <td>${v.bypass_max_cap ? "🔓 Cortesia VIP" : "🔒 Máx. 28d"}</td>
+            <td>${v.is_active ? "🟢 Ativo" : "🔴 Inativo"}</td>
+          </tr>`).join("");
+
+      const comms = data.recent_commissions || [];
+      const cBody = document.getElementById("commissionsTableBody");
+      cBody.innerHTML = comms.length === 0
+        ? `<tr><td colspan="6" style="color:var(--muted);">Nenhuma comissão ou bônus registrado ainda.</td></tr>`
+        : comms.map(c => {
+          const statusTag = c.status === "paid" || c.status === "granted"
+            ? `<span class="tag tag-paid">${c.status === "paid" ? "PIX Pago" : "Creditado"}</span>`
+            : c.status === "refunded"
+              ? `<span class="tag tag-refunded">Estornado</span>`
+              : `<span class="tag tag-pending">Pendente</span>`;
+          const rewardStr = c.reward_kind === "cash_brl"
+            ? `<strong>R$ ${formatBrl(c.commission_amount_brl)}</strong> (${c.commission_percent}%)`
+            : `<strong>+${c.reward_days_granted} dias VIP</strong>`;
+          return `<tr>
+            <td>${formatDate(c.created_at)}</td>
+            <td><strong>${escapeHtml(c.affiliate_name)}</strong> (<span class="mono">${escapeHtml(c.affiliate_code)}</span>)</td>
+            <td>${escapeHtml(c.event_type)} • Parc. #${c.installment_number}</td>
+            <td>R$ ${formatBrl(c.gross_amount_brl)} / R$ ${formatBrl(c.store_net_amount_brl)}</td>
+            <td>${rewardStr}</td>
+            <td>${statusTag}</td>
+          </tr>`;
+        }).join("");
+    }
+
+    function renderMyPartnerView(res) {
+      const a = res.affiliate;
+      const s = res.stats || {};
+      const isYt = a.partner_type === "youtuber";
+
+      document.getElementById("myPartnerTitle").textContent = isYt
+        ? `🎬 Painel do Parceiro Oficial — ${a.display_name}`
+        : `🤝 Indique Colegas & Ganhe 2 Meses Grátis`;
+      document.getElementById("myPartnerRuleDesc").textContent = isYt
+        ? `Você recebe ${a.commission_percent}% sobre o valor líquido repassado pela Google Play durante os primeiros ${a.commission_max_months} meses (1 ano) de cada assinante indicado pelo seu código, link ou QR Code. Repasses via PIX todo dia 20.`
+        : `Quem baixa pelo seu QR Code ou digita seu código ganha +${a.bonus_trial_days} dias VIP grátis (respeitando o teto inicial de 28 dias). Quando seu indicado assina na Google Play, você ganha +${a.reward_free_days} dias grátis automaticamente!`;
+
+      document.getElementById("myCode").textContent = a.code;
+      document.getElementById("myTotalRef").textContent = s.total_referrals ?? 0;
+      document.getElementById("myTrialRef").textContent = s.trial_referrals ?? 0;
+      document.getElementById("myPaidRefLabel").textContent = isYt ? "Ativos (< 1 ano)" : "Assinantes Ativos";
+      document.getElementById("myPaidRef").textContent = isYt ? (s.within_year_paid_referrals ?? 0) : (s.active_paid_referrals ?? 0);
+
+      document.getElementById("myPendingPixCard").classList.toggle("hidden", !isYt);
+      document.getElementById("myPaidPixCard").classList.toggle("hidden", !isYt);
+      document.getElementById("myPixEditSection").classList.toggle("hidden", !isYt);
+      document.getElementById("myFreeDaysCard").classList.toggle("hidden", isYt);
+
+      document.getElementById("myPendingPix").textContent = "R$ " + formatBrl(s.pending_commission_brl);
+      document.getElementById("myPaidPix").textContent = "R$ " + formatBrl(s.paid_commission_brl);
+      document.getElementById("myFreeDays").textContent = `+${s.total_free_days_earned ?? 0} dias`;
+      document.getElementById("myPixInput").value = a.pix_key || "";
+
+      const rBody = document.getElementById("myRewardsTableBody");
+      const list = res.recent_rewards || [];
+      rBody.innerHTML = list.length === 0
+        ? `<tr><td colspan="5" style="color:var(--muted);">Nenhuma conversão paga registrada ainda. Divulgue seu QR Code e link!</td></tr>`
+        : list.map(r => {
+          const val = r.reward_kind === "cash_brl"
+            ? `R$ ${formatBrl(r.commission_amount_brl)}`
+            : `+${r.reward_days_granted} dias grátis`;
+          const st = r.status === "paid" ? "PIX Pago" : r.status === "granted" ? "Creditado" : r.status === "refunded" ? "Estornado" : "Pendente (Dia 20)";
+          return `<tr>
+            <td>${formatDate(r.created_at)}</td>
+            <td>${escapeHtml(r.event_type)}</td>
+            <td>#${r.installment_number}</td>
+            <td><strong>${val}</strong></td>
+            <td>${st}</td>
+          </tr>`;
+        }).join("");
+    }
+
+    function editPartner(id) {
+      const p = cachedPartners.find(x => x.id === id);
+      if (!p) return;
+      document.getElementById("partnerFormTitle").textContent = `✏️ Editando Parceiro: ${p.code}`;
+      document.getElementById("formAffiliateId").value = p.id;
+      document.getElementById("formCode").value = p.code;
+      document.getElementById("formName").value = p.display_name || "";
+      document.getElementById("formType").value = p.partner_type || "youtuber";
+      document.getElementById("formEmail").value = p.email || "";
+      document.getElementById("formPix").value = p.pix_key || "";
+      document.getElementById("formChannel").value = p.channel_url || "";
+      document.getElementById("formBonusDays").value = p.bonus_trial_days ?? 12;
+      document.getElementById("formCommissionPct").value = p.commission_percent ?? 25;
+      document.getElementById("formMaxMonths").value = p.commission_max_months ?? 12;
+      document.getElementById("formRewardDays").value = p.reward_free_days ?? 60;
+      document.getElementById("formActive").value = String(Boolean(p.is_active));
+      onPartnerTypeChange();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function resetPartnerForm() {
+      document.getElementById("partnerFormTitle").textContent = "🎬 Cadastrar ou Editar Parceiro / YouTuber";
+      document.getElementById("formAffiliateId").value = "";
+      document.getElementById("formCode").value = "";
+      document.getElementById("formName").value = "";
+      document.getElementById("formType").value = "youtuber";
+      document.getElementById("formEmail").value = "";
+      document.getElementById("formPix").value = "";
+      document.getElementById("formChannel").value = "";
+      document.getElementById("formBonusDays").value = 12;
+      document.getElementById("formCommissionPct").value = 25;
+      document.getElementById("formMaxMonths").value = 12;
+      document.getElementById("formRewardDays").value = 60;
+      document.getElementById("formActive").value = "true";
+      onPartnerTypeChange();
+    }
+
+    async function savePartner() {
+      const affiliateId = document.getElementById("formAffiliateId").value || null;
+      const code = document.getElementById("formCode").value.trim().toUpperCase();
+      const name = document.getElementById("formName").value.trim();
+      if (!code || !name) { showToast("Preencha o código e o nome do parceiro."); return; }
+
+      const { data, error } = await sb.rpc("admin_upsert_partner", {
+        p_code: code,
+        p_display_name: name,
+        p_partner_type: document.getElementById("formType").value,
+        p_user_email: document.getElementById("formEmail").value.trim() || null,
+        p_pix_key: document.getElementById("formPix").value.trim() || null,
+        p_channel_url: document.getElementById("formChannel").value.trim() || null,
+        p_bonus_trial_days: Number(document.getElementById("formBonusDays").value || 12),
+        p_commission_percent: Number(document.getElementById("formCommissionPct").value || 25),
+        p_commission_max_months: Number(document.getElementById("formMaxMonths").value || 12),
+        p_reward_free_days: Number(document.getElementById("formRewardDays").value || 60),
+        p_is_active: document.getElementById("formActive").value === "true",
+        p_notes: null,
+        p_affiliate_id: affiliateId
+      });
+
+      if (error || !data?.success) {
+        showToast("Erro: " + (error?.message || data?.message || "Falha ao salvar."));
+      } else {
+        showToast(data.message);
+        resetPartnerForm();
+        refreshAll();
+      }
+    }
+
+    async function markPartnerPaid(affiliateId, name, amountStr) {
+      const ref = prompt(`Confirmar baixa do PIX de R$ ${amountStr} para ${name}?\nInforme uma observação/comprovante (opcional):`, `PIX Pago em ${new Date().toLocaleDateString("pt-BR")}`);
+      if (ref === null) return;
+      const { data, error } = await sb.rpc("admin_mark_partner_commissions_paid", {
+        p_affiliate_id: affiliateId,
+        p_payment_reference: ref
+      });
+      if (error || !data?.success) {
+        showToast("Erro: " + (error?.message || data?.message));
+      } else {
+        showToast(data.message);
+        refreshAll();
+      }
+    }
+
+    async function saveVoucher() {
+      const code = document.getElementById("vCode").value.trim().toUpperCase();
+      if (!code) { showToast("Informe o código do vale-assinatura."); return; }
+      const { data, error } = await sb.rpc("admin_upsert_voucher", {
+        p_code: code,
+        p_description: document.getElementById("vDesc").value.trim(),
+        p_days_granted: Number(document.getElementById("vDays").value || 7),
+        p_max_uses: Number(document.getElementById("vMaxUses").value || 100),
+        p_bypass_max_cap: document.getElementById("vBypass").value === "true",
+        p_is_active: true
+      });
+      if (error || !data?.success) {
+        showToast("Erro: " + (error?.message || data?.message));
+      } else {
+        showToast(data.message);
+        document.getElementById("vCode").value = "";
+        refreshAll();
+      }
+    }
+
+    async function saveMyPixKey() {
+      const pix = document.getElementById("myPixInput").value.trim();
+      const { data, error } = await sb.rpc("update_my_partner_pix_key", { p_pix_key: pix });
+      if (error || !data?.success) {
+        showToast("Erro ao salvar PIX: " + (error?.message || data?.message));
+      } else {
+        showToast(data.message);
+      }
+    }
+
+    function openMyQrModal() {
+      if (!myPartnerData?.affiliate) return;
+      openQrModal(myPartnerData.affiliate.code, myPartnerData.affiliate.bonus_trial_days || 12);
+    }
+
+    function openQrModal(code, bonusDays) {
+      activeQrState = { code: code.toUpperCase(), bonusDays: bonusDays || 12 };
+      const url = buildPlayStoreUrl(activeQrState.code);
+      const qr = qrcode(0, "M");
+      qr.addData(url);
+      qr.make();
+
+      document.getElementById("qrModalTitle").textContent = `QR Code • ${activeQrState.code}`;
+      document.getElementById("qrPreviewContainer").innerHTML = qr.createSvgTag(5, 2);
+      document.getElementById("qrModalCodeBadge").textContent = `CÓDIGO: ${activeQrState.code} (+${activeQrState.bonusDays} DIAS VIP)`;
+      document.getElementById("qrModal").classList.remove("hidden");
+    }
+
+    function closeQrModal() {
+      document.getElementById("qrModal").classList.add("hidden");
+    }
+
+    function copyMyPlayStoreLink() {
+      if (!myPartnerData?.affiliate) return;
+      copyText(buildPlayStoreUrl(myPartnerData.affiliate.code), "Link rastreado da Google Play copiado!");
+    }
+
+    function copyModalLink() {
+      copyText(buildPlayStoreUrl(activeQrState.code), "Link rastreado da Google Play copiado!");
+    }
+
+    function copyText(text, msg) {
+      navigator.clipboard.writeText(text).then(() => showToast(msg));
+    }
+
+    function downloadPosterPng() {
+      const { code, bonusDays } = activeQrState;
+      const url = buildPlayStoreUrl(code);
+      const qr = qrcode(0, "M");
+      qr.addData(url);
+      qr.make();
+      const moduleCount = qr.getModuleCount();
+
+      const canvas = document.createElement("canvas");
+      canvas.width = 1080;
+      canvas.height = 1350;
+      const ctx = canvas.getContext("2d");
+
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(0, 0, 1080, 1350);
+
+      roundRect(ctx, 56, 56, 968, 1238, 48, "#1e293b", "#22c55e", 5);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#22c55e";
+      ctx.font = "bold 76px system-ui, -apple-system, sans-serif";
+      ctx.fillText("RiderApp", 540, 185);
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 40px system-ui, -apple-system, sans-serif";
+      ctx.fillText("Escaneie para baixar na Google Play", 540, 258);
+
+      ctx.fillStyle = "#86efac";
+      ctx.font = "36px system-ui, -apple-system, sans-serif";
+      ctx.fillText(`🎁 Ganhe +${bonusDays} dias VIP grátis no cadastro`, 540, 316);
+
+      roundRect(ctx, 200, 370, 680, 680, 36, "#ffffff", null, 0);
+
+      const qrSize = 580;
+      const cell = qrSize / moduleCount;
+      const startX = 250;
+      const startY = 420;
+      ctx.fillStyle = "#000000";
+      for (let r = 0; r < moduleCount; r++) {
+        for (let c = 0; c < moduleCount; c++) {
+          if (qr.isDark(r, c)) {
+            ctx.fillRect(
+              Math.floor(startX + c * cell),
+              Math.floor(startY + r * cell),
+              Math.ceil(cell),
+              Math.ceil(cell)
+            );
+          }
+        }
+      }
+
+      roundRect(ctx, 150, 1105, 780, 110, 28, "#052e16", "#22c55e", 4);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 46px ui-monospace, Consolas, monospace";
+      ctx.fillText(`CÓDIGO: ${code}`, 540, 1176);
+
+      const link = document.createElement("a");
+      link.download = `RiderApp_QR_${code}.png`;
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+      showToast(`Arte RiderApp_QR_${code}.png baixada!`);
+    }
+
+    function roundRect(ctx, x, y, w, h, r, fill, stroke, lineWidth) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/[&<>"']/g, ch => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[ch]));
+    }
+
+    function escapeJs(s) {
+      return String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    }
+
+    sb.auth.onAuthStateChange((_event, session) => {
+      currentSession = session;
+      const loggedIn = Boolean(session?.user);
+      document.getElementById("loginSection").classList.toggle("hidden", loggedIn);
+      document.getElementById("appSection").classList.toggle("hidden", !loggedIn);
+      document.getElementById("userHeaderActions").classList.toggle("hidden", !loggedIn);
+      if (loggedIn) {
+        document.getElementById("userEmailLabel").textContent = session.user.email || "";
+        refreshAll();
+      }
+    });
+  </script>
+</body>
+</html>
