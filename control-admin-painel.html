@@ -3,10 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RiderApp - Painel Admin</title>
-    <!-- TailwindCSS (Estilização Rápida) -->
+    <title>RiderApp - Painel Admin & Auditoria</title>
+    <!-- TailwindCSS -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Tailwind Configuração de Tema (Baseado no Painel de Privacidade) -->
     <script>
         tailwind.config = {
             theme: {
@@ -14,6 +13,7 @@
                     colors: {
                         bgApp: '#0f172a',
                         cardApp: '#1e293b',
+                        cardAltApp: '#0b1220',
                         textApp: '#f1f5f9',
                         mutedApp: '#94a3b8',
                         accentApp: '#22c55e',
@@ -28,42 +28,56 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         body {
-            background-color: #0f172a; /* var(--bg) */
-            color: #f1f5f9; /* var(--text) */
+            background-color: #0f172a;
+            color: #f1f5f9;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
         }
-        /* Ajustando scrollbars para tema escuro */
-        ::-webkit-scrollbar {
-            width: 8px;
-        }
-        ::-webkit-scrollbar-track {
-            background: #0f172a;
-        }
-        ::-webkit-scrollbar-thumb {
-            background: #334155;
-            border-radius: 4px;
-        }
-        ::-webkit-scrollbar-thumb:hover {
-            background: #94a3b8;
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        input[type="date"]::-webkit-calendar-picker-indicator {
+            filter: invert(0.8);
+            cursor: pointer;
         }
     </style>
 </head>
 <body class="min-h-screen">
 
-    <!-- HEADER -->
-    <header class="bg-cardApp border-b border-borderApp p-4 shadow flex justify-between items-center hidden" id="headerNav">
-        <div class="flex items-center gap-3">
-            <h1 class="text-xl font-bold text-textApp">RiderApp</h1>
-            <span class="bg-accentApp text-bgApp text-xs font-bold px-2 py-1 rounded">ADMIN</span>
+    <!-- HEADER COM NAVEGAÇÃO (USUÁRIOS / AUDITORIA) -->
+    <header class="bg-cardApp border-b border-borderApp px-4 py-3 shadow hidden sticky top-0 z-40" id="headerNav">
+        <div class="max-w-6xl mx-auto flex flex-wrap justify-between items-center gap-3">
+            <div class="flex items-center gap-4 flex-wrap">
+                <div class="flex items-center gap-2.5 cursor-pointer" onclick="navigateToUsers()">
+                    <h1 class="text-xl font-bold text-textApp">RiderApp</h1>
+                    <span id="operatorRoleBadge" class="bg-accentApp text-bgApp text-xs font-bold px-2 py-0.5 rounded uppercase">ADMIN</span>
+                </div>
+
+                <!-- ABAS PRINCIPAIS DO PAINEL -->
+                <nav class="flex items-center gap-1.5 bg-bgApp p-1 rounded-lg border border-borderApp">
+                    <button id="navBtnUsers" onclick="navigateToUsers()" class="px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition bg-accentApp text-bgApp">
+                        👥 Usuários
+                    </button>
+                    <button id="navBtnAudit" onclick="navigateToAudit()" class="px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition text-mutedApp hover:text-textApp">
+                        🛡️ Auditoria
+                    </button>
+                </nav>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <span id="adminEmailHeader" class="text-xs text-mutedApp hidden md:inline"></span>
+                <button onclick="logout()" class="border border-red-500 text-red-500 hover:bg-red-500 hover:text-white px-3.5 py-1.5 rounded-lg transition text-xs sm:text-sm font-semibold">
+                    Sair
+                </button>
+            </div>
         </div>
-        <button onclick="logout()" class="border border-red-500 text-red-500 hover:bg-red-500 hover:text-white px-4 py-1.5 rounded transition text-sm font-semibold">Sair</button>
     </header>
 
     <!-- TELA DE LOGIN -->
     <div id="loginScreen" class="flex justify-center items-center min-h-screen p-4">
         <div class="bg-cardApp border border-borderApp p-8 rounded-2xl shadow-lg w-full max-w-sm text-center">
             <h2 class="text-2xl font-bold mb-2 text-textApp">Acesso Painel Admin</h2>
-            <p class="text-mutedApp text-sm mb-6">Entre com sua conta Google (Apenas Admins)</p>
+            <p class="text-mutedApp text-sm mb-6">Entre com sua conta Google (Admins e Auditores)</p>
 
             <button onclick="handleGoogleLogin()" id="btn-login" class="w-full bg-accentApp text-bgApp font-bold py-2.5 rounded-lg border border-transparent hover:brightness-110 transition flex items-center justify-center gap-2">
                 <svg viewBox="0 0 24 24" width="24" height="24" xmlns="http://www.w3.org/2000/svg">
@@ -80,44 +94,393 @@
         </div>
     </div>
 
-    <!-- TELA DO PAINEL -->
-    <div id="dashboardScreen" class="hidden p-4 md:p-6 max-w-5xl mx-auto space-y-6">
+    <!-- ===================================================================== -->
+    <!-- TELA 1: LISTA PAGINADA DE USUÁRIOS (MÁX. 100 POR PÁGINA)              -->
+    <!-- ===================================================================== -->
+    <div id="dashboardScreen" class="hidden p-4 md:p-6 max-w-6xl mx-auto space-y-5">
 
-        <div class="bg-cardApp border border-borderApp p-4 rounded-xl shadow-sm flex flex-col sm:flex-row gap-3">
-            <input type="text" id="searchQuery" onkeydown="if(event.key==='Enter') searchUsers()" placeholder="Buscar por email, nome ou ID" class="flex-1 bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp transition">
-            <button onclick="searchUsers()" class="bg-accentApp text-bgApp font-bold px-6 py-2.5 rounded-lg hover:brightness-110 transition">Buscar</button>
+        <div class="bg-cardApp border border-borderApp p-4 rounded-xl shadow-sm flex flex-col md:flex-row gap-3">
+            <label for="searchQuery" class="sr-only">Buscar usuários</label>
+            <input type="text" id="searchQuery" onkeydown="if(event.key==='Enter') startNewSearch()" placeholder="Buscar por e-mail, nome ou ID (UUID)" class="flex-1 bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp transition text-sm">
+
+            <label for="planFilter" class="sr-only">Filtrar por plano</label>
+            <select id="planFilter" onchange="startNewSearch()" class="bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp transition text-sm">
+                <option value="ALL">Todos os Planos</option>
+                <option value="premium">Plano: PREMIUM</option>
+                <option value="trial">Plano: TRIAL</option>
+                <option value="voucher">Plano: VOUCHER</option>
+                <option value="free">Plano: FREE</option>
+                <option value="BLOCKED">Apenas Bloqueados</option>
+            </select>
+
+            <button onclick="startNewSearch()" class="bg-accentApp text-bgApp font-bold px-6 py-2.5 rounded-lg hover:brightness-110 transition text-sm">
+                Buscar
+            </button>
         </div>
 
-        <div id="usersList" class="space-y-4">
-            <!-- Usuários serão listados aqui -->
+        <!-- RESUMO E PAGINAÇÃO SUPERIOR -->
+        <div id="paginationTop" class="bg-cardApp border border-borderApp px-4 py-3 rounded-xl flex flex-col sm:flex-row justify-between items-center gap-3 text-sm">
+            <span id="resultsSummaryTop" class="text-mutedApp">Carregando usuários...</span>
+            <div id="paginationControlsTop" class="flex flex-wrap items-center gap-1.5"></div>
+        </div>
+
+        <!-- LISTA DE USUÁRIOS -->
+        <div id="usersList" class="space-y-3"></div>
+
+        <!-- PAGINAÇÃO INFERIOR -->
+        <div id="paginationBottom" class="bg-cardApp border border-borderApp px-4 py-3.5 rounded-xl flex flex-col sm:flex-row justify-between items-center gap-3 text-sm hidden">
+            <span id="resultsSummaryBottom" class="text-mutedApp"></span>
+            <div class="flex flex-wrap items-center gap-2">
+                <div id="paginationControlsBottom" class="flex flex-wrap items-center gap-1.5"></div>
+                <div class="flex items-center gap-1.5 ml-2 border-l border-borderApp pl-3">
+                    <label for="jumpPageInput" class="text-xs text-mutedApp">Pág:</label>
+                    <input type="number" id="jumpPageInput" min="1" onkeydown="if(event.key==='Enter') jumpToPage()" class="w-16 bg-bgApp border border-borderApp rounded px-2 py-1 text-xs text-textApp focus:outline-none focus:border-accentApp">
+                    <button onclick="jumpToPage()" class="text-xs bg-bgApp border border-borderApp hover:border-accentApp text-textApp px-2.5 py-1 rounded transition">Ir</button>
+                </div>
+            </div>
         </div>
 
     </div>
 
-    <!-- MODAL INSERIR DIAS -->
-    <div id="daysModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex justify-center items-center hidden p-4 z-50">
-        <div class="bg-cardApp border border-borderApp p-6 rounded-xl shadow-2xl w-full max-w-sm">
-            <h3 class="text-lg font-bold mb-2 text-textApp">Adicionar Dias Livres</h3>
-            <p class="text-sm text-mutedApp mb-4">Quantos dias de acesso deseja conceder para o usuário?</p>
-            <input type="number" id="daysInput" value="7" class="w-full bg-bgApp border border-borderApp text-textApp p-2.5 mb-6 rounded-lg focus:outline-none focus:border-accentApp">
-            <div class="flex justify-end gap-3">
-                <button onclick="closeDaysModal()" class="px-4 py-2 border border-borderApp text-mutedApp rounded-lg hover:bg-borderApp transition">Cancelar</button>
-                <button onclick="confirmDays()" class="px-4 py-2 bg-accentApp text-bgApp font-bold rounded-lg hover:brightness-110 transition">Confirmar</button>
+    <!-- ===================================================================== -->
+    <!-- TELA 2: PÁGINA DE INFORMAÇÕES GERAIS & HISTÓRICO DO USUÁRIO           -->
+    <!-- ===================================================================== -->
+    <div id="userProfileScreen" class="hidden p-4 md:p-6 max-w-6xl mx-auto space-y-6">
+
+        <div class="flex flex-wrap justify-between items-center gap-3">
+            <button onclick="backToUsersList()" class="inline-flex items-center gap-2 text-sm font-semibold bg-cardApp border border-borderApp hover:border-accentApp text-textApp px-4 py-2 rounded-lg transition">
+                ← Voltar para Lista de Usuários
+            </button>
+            <div class="flex items-center gap-2">
+                <button onclick="openAuditForCurrentProfile()" class="inline-flex items-center gap-2 text-sm bg-cardApp border border-borderApp hover:border-accentApp text-mutedApp hover:text-textApp px-3.5 py-2 rounded-lg transition">
+                    🛡️ Ver Auditoria deste Usuário
+                </button>
+                <button onclick="reloadCurrentProfile()" class="inline-flex items-center gap-2 text-sm bg-cardApp border border-borderApp hover:border-accentApp text-mutedApp hover:text-textApp px-3.5 py-2 rounded-lg transition">
+                    🔄 Atualizar Dados
+                </button>
+            </div>
+        </div>
+
+        <div id="userProfileContent" class="space-y-6"></div>
+
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TELA 3: PÁGINA DE AUDITORIA DE AÇÕES ADMINISTRATIVAS                  -->
+    <!-- ===================================================================== -->
+    <div id="auditScreen" class="hidden p-4 md:p-6 max-w-6xl mx-auto space-y-5">
+
+        <div class="bg-cardApp border border-borderApp p-5 rounded-2xl shadow-sm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-xl font-bold text-textApp">🛡️ Registro de Auditoria</h2>
+                    <p class="text-xs text-mutedApp mt-0.5">
+                        Histórico imutável de quem aplicou vouchers, concedeu dias livres, bloqueou/desbloqueou ou excluiu contas e quando cada ação ocorreu.
+                    </p>
+                </div>
+                <button onclick="searchAuditLogs(auditCurrentPage)" class="self-start sm:self-auto text-xs bg-bgApp border border-borderApp hover:border-accentApp text-textApp px-3.5 py-2 rounded-lg transition font-semibold">
+                    🔄 Atualizar Lista
+                </button>
+            </div>
+
+            <!-- FILTROS DE AUDITORIA: DATA, HORA APROXIMADA (XX:00–XX:59), USUÁRIO E AÇÃO -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+                <div>
+                    <label for="auditDateFilter" class="block text-xs text-mutedApp mb-1 font-semibold">Data</label>
+                    <input type="date" id="auditDateFilter" onchange="searchAuditLogs(1)" class="w-full bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp text-sm">
+                </div>
+
+                <div>
+                    <label for="auditHourFilter" class="block text-xs text-mutedApp mb-1 font-semibold">Hora Aproximada (Faixa de 1h)</label>
+                    <select id="auditHourFilter" onchange="searchAuditLogs(1)" class="w-full bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp text-sm">
+                        <option value="">Todas as horas</option>
+                        <option value="0">00h (00:00 até 00:59)</option>
+                        <option value="1">01h (01:00 até 01:59)</option>
+                        <option value="2">02h (02:00 até 02:59)</option>
+                        <option value="3">03h (03:00 até 03:59)</option>
+                        <option value="4">04h (04:00 até 04:59)</option>
+                        <option value="5">05h (05:00 até 05:59)</option>
+                        <option value="6">06h (06:00 até 06:59)</option>
+                        <option value="7">07h (07:00 até 07:59)</option>
+                        <option value="8">08h (08:00 até 08:59)</option>
+                        <option value="9">09h (09:00 até 09:59)</option>
+                        <option value="10">10h (10:00 até 10:59)</option>
+                        <option value="11">11h (11:00 até 11:59)</option>
+                        <option value="12">12h (12:00 até 12:59)</option>
+                        <option value="13">13h (13:00 até 13:59)</option>
+                        <option value="14">14h (14:00 até 14:59)</option>
+                        <option value="15">15h (15:00 até 15:59)</option>
+                        <option value="16">16h (16:00 até 16:59)</option>
+                        <option value="17">17h (17:00 até 17:59)</option>
+                        <option value="18">18h (18:00 até 18:59)</option>
+                        <option value="19">19h (19:00 até 19:59)</option>
+                        <option value="20">20h (20:00 até 20:59)</option>
+                        <option value="21">21h (21:00 até 21:59)</option>
+                        <option value="22">22h (22:00 até 22:59)</option>
+                        <option value="23">23h (23:00 até 23:59)</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="auditUserFilter" class="block text-xs text-mutedApp mb-1 font-semibold">Usuário (Quem fez ou Alvo)</label>
+                    <input type="text" id="auditUserFilter" onkeydown="if(event.key==='Enter') searchAuditLogs(1)" placeholder="Nome, e-mail ou ID..." class="w-full bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp text-sm">
+                </div>
+
+                <div>
+                    <label for="auditActionFilter" class="block text-xs text-mutedApp mb-1 font-semibold">Tipo de Ação</label>
+                    <select id="auditActionFilter" onchange="searchAuditLogs(1)" class="w-full bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp text-sm">
+                        <option value="ALL">Todas as Ações</option>
+                        <option value="APPLY_VOUCHER">🎟️ Voucher Aplicado</option>
+                        <option value="GRANT_FREE_DAYS">➕ Dias Livres Adicionados</option>
+                        <option value="BLOCK_USER">🚫 Conta Bloqueada</option>
+                        <option value="UNBLOCK_USER">🔓 Conta Desbloqueada</option>
+                        <option value="DELETE_USER">🗑️ Conta Excluída</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap justify-end gap-2 pt-1">
+                <button onclick="clearAuditFilters()" class="px-4 py-2 bg-bgApp border border-borderApp hover:border-mutedApp text-mutedApp hover:text-textApp rounded-lg text-xs sm:text-sm font-medium transition">
+                    Limpar Filtros
+                </button>
+                <button onclick="searchAuditLogs(1)" class="px-5 py-2 bg-accentApp text-bgApp font-bold rounded-lg hover:brightness-110 text-xs sm:text-sm transition">
+                    Filtrar Auditoria
+                </button>
+            </div>
+        </div>
+
+        <!-- RESUMO E PAGINAÇÃO DA AUDITORIA -->
+        <div class="bg-cardApp border border-borderApp px-4 py-3 rounded-xl flex flex-col sm:flex-row justify-between items-center gap-3 text-sm">
+            <span id="auditSummaryText" class="text-mutedApp">Carregando registros de auditoria...</span>
+            <div id="auditPaginationControls" class="flex flex-wrap items-center gap-1.5"></div>
+        </div>
+
+        <!-- TABELA DE REGISTROS DE AUDITORIA -->
+        <div id="auditLogsContainer" class="bg-cardApp border border-borderApp rounded-2xl overflow-hidden shadow-sm">
+            <!-- Preenchido via JS -->
+        </div>
+
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 1: CONFIRMAR ADIÇÃO DE DIAS LIVRES                              -->
+    <!-- ===================================================================== -->
+    <div id="daysModal" onclick="if(event.target===this) closeDaysModal()" class="fixed inset-0 bg-black/75 backdrop-blur-sm flex justify-center items-center hidden p-4 z-50">
+        <div class="bg-cardApp border border-borderApp p-6 rounded-2xl shadow-2xl w-full max-w-md space-y-4">
+            <div>
+                <h3 class="text-lg font-bold text-textApp">➕ Adicionar Dias Livres</h3>
+                <p id="daysModalUserLabel" class="text-xs text-accentApp mt-0.5 font-medium truncate"></p>
+            </div>
+
+            <div>
+                <label for="daysInput" class="block text-xs text-mutedApp mb-1 font-semibold">Quantidade de dias livres a conceder</label>
+                <input type="number" id="daysInput" value="7" min="1" max="3650" oninput="updateDaysConfirmationText()" class="w-full bg-bgApp border border-borderApp text-textApp p-2.5 rounded-lg focus:outline-none focus:border-accentApp text-sm">
+            </div>
+
+            <div>
+                <label for="daysReasonInput" class="block text-xs text-mutedApp mb-1 font-semibold">Motivo / Observação para Auditoria (Opcional)</label>
+                <input type="text" id="daysReasonInput" placeholder="Ex: Cortesia suporte técnico" class="w-full bg-bgApp border border-borderApp text-textApp p-2.5 rounded-lg focus:outline-none focus:border-accentApp text-sm">
+            </div>
+
+            <!-- RESUMO DO QUE ESTÁ SENDO FEITO -->
+            <div class="bg-accentApp/10 border border-accentApp/30 rounded-xl p-3.5 text-xs text-textApp space-y-1">
+                <strong class="text-accentApp block uppercase tracking-wide text-[11px]">Confirme o que está sendo feito:</strong>
+                <p id="daysConfirmationSummary" class="leading-relaxed text-mutedApp"></p>
+            </div>
+
+            <div class="flex justify-end gap-3 pt-1">
+                <button onclick="closeDaysModal()" class="px-4 py-2 border border-borderApp text-mutedApp rounded-lg hover:bg-borderApp transition text-sm">Cancelar</button>
+                <button id="btnConfirmDays" onclick="confirmDays()" class="px-4 py-2 bg-accentApp text-bgApp font-bold rounded-lg hover:brightness-110 transition text-sm">
+                    Confirmar Concessão de Dias
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 2: CONFIRMAR APLICAÇÃO DE VOUCHER                               -->
+    <!-- ===================================================================== -->
+    <div id="voucherModal" onclick="if(event.target===this) closeVoucherModal()" class="fixed inset-0 bg-black/75 backdrop-blur-sm flex justify-center items-center hidden p-4 z-50">
+        <div class="bg-cardApp border border-borderApp p-6 rounded-2xl shadow-2xl w-full max-w-md space-y-4">
+            <div>
+                <h3 class="text-lg font-bold text-textApp">🎟️ Aplicar Voucher ao Usuário</h3>
+                <p id="voucherModalUserLabel" class="text-xs text-purple-300 mt-0.5 font-medium truncate"></p>
+            </div>
+
+            <div class="space-y-3.5">
+                <div>
+                    <label for="voucherSelect" class="block text-xs text-mutedApp mb-1 font-semibold">Selecionar Voucher Ativo</label>
+                    <select id="voucherSelect" onchange="onVoucherSelectChange()" class="w-full bg-bgApp border border-borderApp text-textApp p-2.5 rounded-lg focus:outline-none focus:border-accentApp text-sm">
+                        <option value="">Carregando vouchers...</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="voucherCodeInput" class="block text-xs text-mutedApp mb-1 font-semibold">Ou digite o Código do Voucher</label>
+                    <input type="text" id="voucherCodeInput" oninput="updateVoucherConfirmationText()" placeholder="Ex: SEMANA7 ou HAVOC30" class="w-full bg-bgApp border border-borderApp text-textApp p-2.5 rounded-lg focus:outline-none focus:border-accentApp text-sm uppercase font-mono">
+                </div>
+
+                <label class="flex items-start gap-2.5 cursor-pointer bg-bgApp/60 border border-borderApp p-3 rounded-lg">
+                    <input type="checkbox" id="voucherBypassCap" onchange="updateVoucherConfirmationText()" class="mt-0.5 accent-green-500">
+                    <span class="text-xs text-mutedApp leading-relaxed">
+                        <strong class="text-textApp block">Ignorar trava máxima de 28 dias gratuitos</strong>
+                        Marque para conceder os dias integrais do voucher mesmo que o usuário já tenha atingido 28 dias promocionais.
+                    </span>
+                </label>
+            </div>
+
+            <!-- RESUMO DO QUE ESTÁ SENDO FEITO -->
+            <div class="bg-purple-500/10 border border-purple-400/30 rounded-xl p-3.5 text-xs text-textApp space-y-1">
+                <strong class="text-purple-300 block uppercase tracking-wide text-[11px]">Confirme o que está sendo feito:</strong>
+                <p id="voucherConfirmationSummary" class="leading-relaxed text-mutedApp"></p>
+            </div>
+
+            <div class="flex justify-end gap-3 pt-1">
+                <button onclick="closeVoucherModal()" class="px-4 py-2 border border-borderApp text-mutedApp rounded-lg hover:bg-borderApp transition text-sm">Cancelar</button>
+                <button id="btnConfirmVoucher" onclick="confirmApplyVoucher()" class="px-4 py-2 bg-accentApp text-bgApp font-bold rounded-lg hover:brightness-110 transition text-sm">
+                    Confirmar e Aplicar Voucher
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 3: CONFIRMAR BLOQUEIO / DESBLOQUEIO DE CONTA                    -->
+    <!-- ===================================================================== -->
+    <div id="blockModal" onclick="if(event.target===this) closeBlockModal()" class="fixed inset-0 bg-black/75 backdrop-blur-sm flex justify-center items-center hidden p-4 z-50">
+        <div id="blockModalCard" class="bg-cardApp border border-orange-500/50 p-6 rounded-2xl shadow-2xl w-full max-w-md space-y-4">
+            <div>
+                <h3 id="blockModalTitle" class="text-lg font-bold text-orange-400">🚫 Confirmar Bloqueio de Conta</h3>
+                <p id="blockModalUserLabel" class="text-xs text-textApp mt-0.5 font-medium truncate"></p>
+            </div>
+
+            <div>
+                <label for="blockReasonInput" class="block text-xs text-mutedApp mb-1 font-semibold">Motivo para registro na Auditoria (Opcional)</label>
+                <input type="text" id="blockReasonInput" placeholder="Ex: Violação dos termos / solicitação de suporte" class="w-full bg-bgApp border border-borderApp text-textApp p-2.5 rounded-lg focus:outline-none focus:border-orange-400 text-sm">
+            </div>
+
+            <!-- RESUMO DO QUE ESTÁ SENDO FEITO -->
+            <div id="blockSummaryBox" class="bg-orange-500/10 border border-orange-500/30 rounded-xl p-3.5 text-xs space-y-1">
+                <strong id="blockSummaryTitle" class="text-orange-300 block uppercase tracking-wide text-[11px]">Confirme o que está sendo feito:</strong>
+                <p id="blockConfirmationSummary" class="leading-relaxed text-mutedApp"></p>
+            </div>
+
+            <div class="flex justify-end gap-3 pt-1">
+                <button onclick="closeBlockModal()" class="px-4 py-2 border border-borderApp text-mutedApp rounded-lg hover:bg-borderApp transition text-sm">Cancelar</button>
+                <button id="btnConfirmBlock" onclick="confirmToggleBlock()" class="px-4 py-2 bg-orange-500 text-white font-bold rounded-lg hover:brightness-110 transition text-sm">
+                    Confirmar Bloqueio
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 4: CONFIRMAR EXCLUSÃO DEFINITIVA DE CONTA                       -->
+    <!-- ===================================================================== -->
+    <div id="deleteModal" onclick="if(event.target===this) closeDeleteModal()" class="fixed inset-0 bg-black/75 backdrop-blur-sm flex justify-center items-center hidden p-4 z-50">
+        <div class="bg-cardApp border border-red-500/60 p-6 rounded-2xl shadow-2xl w-full max-w-md space-y-4">
+            <div>
+                <h3 class="text-lg font-bold text-red-400">🗑️ Confirmar Exclusão Definitiva</h3>
+                <p id="deleteModalUserLabel" class="text-xs text-textApp mt-0.5 font-medium truncate"></p>
+            </div>
+
+            <div>
+                <label for="deleteReasonInput" class="block text-xs text-mutedApp mb-1 font-semibold">Motivo da exclusão para Auditoria (Opcional)</label>
+                <input type="text" id="deleteReasonInput" placeholder="Ex: Solicitação LGPD do titular / conta duplicada" class="w-full bg-bgApp border border-borderApp text-textApp p-2.5 rounded-lg focus:outline-none focus:border-red-400 text-sm">
+            </div>
+
+            <!-- RESUMO DO QUE ESTÁ SENDO FEITO -->
+            <div class="bg-red-500/10 border border-red-500/30 rounded-xl p-3.5 text-xs space-y-1.5">
+                <strong class="text-red-400 block uppercase tracking-wide text-[11px]">Atenção — Confirme o que está sendo feito:</strong>
+                <p id="deleteConfirmationSummary" class="leading-relaxed text-red-200/90"></p>
+            </div>
+
+            <div class="flex justify-end gap-3 pt-1">
+                <button onclick="closeDeleteModal()" class="px-4 py-2 border border-borderApp text-mutedApp rounded-lg hover:bg-borderApp transition text-sm">Cancelar</button>
+                <button id="btnConfirmDelete" onclick="confirmDeleteUser()" class="px-4 py-2 bg-red-600 text-white font-bold rounded-lg hover:bg-red-500 transition text-sm">
+                    Confirmar Exclusão Definitiva
+                </button>
             </div>
         </div>
     </div>
 
     <script>
         // =========================================================================
-        // CONFIGURAÇÕES DO SUPABASE
+        // CONFIGURAÇÕES DO SUPABASE & ESTADO GLOBAL
         // =========================================================================
         const SUPABASE_URL = 'https://yfhkghajwecmgawmyzce.supabase.co';
         const SUPABASE_ANON_KEY = 'sb_publishable_W9b73z2v0b19ykwhSFzXjQ_QLXQ4yKg';
+        const PAGE_SIZE = 100;
+
         const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-        let selectedUserId = null;
         let checkedUserId = null;
+        let isOperatorAuthenticated = false;
+        let currentOperatorRole = 'admin';
 
+        // Estado da paginação de Usuários
+        let currentPage = 1;
+        let totalUsersCount = 0;
+        let totalPagesCount = 1;
+        let currentUsersPageCache = [];
+
+        // Estado da paginação de Auditoria
+        let auditCurrentPage = 1;
+        let auditTotalCount = 0;
+        let auditTotalPages = 1;
+
+        // Estado do perfil aberto e modais de confirmação
+        let activeProfileUserId = null;
+        let activeProfileEmail = '';
+        let selectedUserId = null;
+        let selectedUserLabel = '';
+        let pendingBlockTargetStatus = true;
+        let cachedVouchers = null;
+
+        function escapeHtml(s) {
+            return String(s ?? '').replace(/[&<>"']/g, ch => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[ch]));
+        }
+
+        function escapeJs(s) {
+            return String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        }
+
+        function formatDateBr(iso, includeTime = false, includeSeconds = false) {
+            if (!iso) return '—';
+            const d = new Date(iso);
+            if (isNaN(d.getTime())) return '—';
+            if (includeSeconds) {
+                return d.toLocaleString('pt-BR', {
+                    day: '2-digit', month: '2-digit', year: 'numeric',
+                    hour: '2-digit', minute: '2-digit', second: '2-digit'
+                });
+            }
+            return includeTime
+                ? d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        }
+
+        function formatBrl(val) {
+            return Number(val || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        function copyToClipboard(text, label = 'Copiado!') {
+            navigator.clipboard.writeText(text).then(() => alert(label));
+        }
+
+        function getBrowserTimezone() {
+            try {
+                return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
+            } catch (_) {
+                return 'America/Sao_Paulo';
+            }
+        }
+
+        // =========================================================================
+        // AUTENTICAÇÃO GOOGLE OAUTH & VERIFICAÇÃO DE PERFIL (ADMIN / AUDITOR)
+        // =========================================================================
         function setLoginButtonLoading(isLoading) {
             const btn = document.getElementById('btn-login');
             const label = document.getElementById('btn-login-label');
@@ -131,23 +494,25 @@
             errorText.classList.remove('hidden');
         }
 
-        // MONITORA SESSÃO E RETORNO DO GOOGLE OAUTH AUTOMATICAMENTE
         sb.auth.onAuthStateChange((_event, session) => {
             if (session?.user) {
                 if (checkedUserId !== session.user.id) {
                     checkedUserId = session.user.id;
-                    checkAdminRole(session.user.id);
+                    document.getElementById('adminEmailHeader').textContent = session.user.email || '';
+                    checkOperatorRole(session.user.id);
                 }
             } else {
                 checkedUserId = null;
+                isOperatorAuthenticated = false;
                 document.getElementById('loginScreen').classList.remove('hidden');
                 document.getElementById('headerNav').classList.add('hidden');
                 document.getElementById('dashboardScreen').classList.add('hidden');
+                document.getElementById('userProfileScreen').classList.add('hidden');
+                document.getElementById('auditScreen').classList.add('hidden');
                 setLoginButtonLoading(false);
             }
         });
 
-        // LOGIN COM GOOGLE
         async function handleGoogleLogin() {
             const errorText = document.getElementById('login-error');
             errorText.classList.add('hidden');
@@ -162,9 +527,7 @@
 
             const { error } = await sb.auth.signInWithOAuth({
                 provider: 'google',
-                options: {
-                    redirectTo: redirectUrl
-                }
+                options: { redirectTo: redirectUrl }
             });
 
             if (error) {
@@ -173,55 +536,279 @@
             }
         }
 
-        // VERIFICA SE O USUÁRIO É ADMIN MESMO
-        async function checkAdminRole(userId) {
-            const { data: profile, error } = await sb.from('profiles').select('role').eq('id', userId).single();
+        async function checkOperatorRole(userId) {
+            const { data: profile, error } = await sb.from('profiles').select('role, is_blocked').eq('id', userId).single();
 
-            if (error || !profile || profile.role !== 'admin') {
-                alert('Acesso Negado: Apenas administradores podem acessar o painel web.');
+            if (error || !profile || profile.is_blocked || (profile.role !== 'admin' && profile.role !== 'auditor')) {
+                alert('Acesso Negado: Apenas administradores ou auditores autorizados podem acessar este painel.');
                 checkedUserId = null;
+                isOperatorAuthenticated = false;
                 await sb.auth.signOut();
                 setLoginButtonLoading(false);
-            } else {
-                showDashboard();
+                return;
             }
-        }
 
-        function showDashboard() {
+            isOperatorAuthenticated = true;
+            currentOperatorRole = profile.role;
+
+            const badge = document.getElementById('operatorRoleBadge');
+            badge.textContent = profile.role.toUpperCase();
+            badge.className = profile.role === 'admin'
+                ? 'bg-accentApp text-bgApp text-xs font-bold px-2 py-0.5 rounded uppercase'
+                : 'bg-sky-400 text-bgApp text-xs font-bold px-2 py-0.5 rounded uppercase';
+
             document.getElementById('loginScreen').classList.add('hidden');
             document.getElementById('headerNav').classList.remove('hidden');
-            document.getElementById('dashboardScreen').classList.remove('hidden');
-            searchUsers(); // Faz uma busca inicial vazia para popular
+
+            await routeByCurrentHash(true);
         }
 
         async function logout() {
             checkedUserId = null;
+            isOperatorAuthenticated = false;
             await sb.auth.signOut();
-            window.location.reload();
+            window.location.href = window.location.origin + window.location.pathname;
         }
 
-        function escapeHtml(s) {
-            return String(s ?? '').replace(/[&<>"']/g, ch => ({
-                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-            }[ch]));
+        // =========================================================================
+        // NAVEGAÇÃO ENTRE PÁGINAS (USUÁRIOS / PERFIL DO USUÁRIO / AUDITORIA)
+        // =========================================================================
+        function updateHeaderTabsUI(activeSection) {
+            const btnUsers = document.getElementById('navBtnUsers');
+            const btnAudit = document.getElementById('navBtnAudit');
+            const activeCls = 'px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition bg-accentApp text-bgApp';
+            const inactiveCls = 'px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition text-mutedApp hover:text-textApp';
+
+            btnUsers.className = activeSection === 'audit' ? inactiveCls : activeCls;
+            btnAudit.className = activeSection === 'audit' ? activeCls : inactiveCls;
         }
 
-        // BUSCA USUÁRIOS
-        async function searchUsers() {
+        async function routeByCurrentHash(initialLoad = false) {
+            if (!isOperatorAuthenticated) return;
+
+            const hash = window.location.hash || '';
+            const userMatch = hash.match(/^#user=([0-9a-f-]{36})$/i);
+
+            if (hash === '#auditoria') {
+                activeProfileUserId = null;
+                updateHeaderTabsUI('audit');
+                document.getElementById('dashboardScreen').classList.add('hidden');
+                document.getElementById('userProfileScreen').classList.add('hidden');
+                document.getElementById('auditScreen').classList.remove('hidden');
+                searchAuditLogs(1);
+            } else if (userMatch) {
+                updateHeaderTabsUI('users');
+                if (initialLoad) {
+                    await searchUsers(1, false);
+                }
+                openUserProfile(userMatch[1], false);
+            } else {
+                showUsersListScreen();
+                if (initialLoad || currentUsersPageCache.length === 0) {
+                    searchUsers(currentPage);
+                }
+            }
+        }
+
+        window.addEventListener('popstate', () => {
+            routeByCurrentHash(false);
+        });
+
+        function showUsersListScreen() {
+            activeProfileUserId = null;
+            updateHeaderTabsUI('users');
+            document.getElementById('userProfileScreen').classList.add('hidden');
+            document.getElementById('auditScreen').classList.add('hidden');
+            document.getElementById('dashboardScreen').classList.remove('hidden');
+        }
+
+        function navigateToUsers() {
+            if (window.location.hash) {
+                history.pushState(null, '', window.location.pathname + window.location.search);
+            }
+            showUsersListScreen();
+            searchUsers(currentPage);
+        }
+
+        function backToUsersList() {
+            navigateToUsers();
+        }
+
+        function navigateToAudit(prefillUserQuery = null) {
+            if (prefillUserQuery !== null) {
+                document.getElementById('auditUserFilter').value = prefillUserQuery;
+            }
+            if (window.location.hash !== '#auditoria') {
+                history.pushState(null, '', '#auditoria');
+            }
+            activeProfileUserId = null;
+            updateHeaderTabsUI('audit');
+            document.getElementById('dashboardScreen').classList.add('hidden');
+            document.getElementById('userProfileScreen').classList.add('hidden');
+            document.getElementById('auditScreen').classList.remove('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            searchAuditLogs(1);
+        }
+
+        function openAuditForCurrentProfile() {
+            if (!activeProfileUserId) return;
+            navigateToAudit(activeProfileEmail || activeProfileUserId);
+        }
+
+        // =========================================================================
+        // LISTAGEM DE USUÁRIOS COM PAGINAÇÃO SERVER-SIDE (100 POR PÁGINA)
+        // =========================================================================
+        function startNewSearch() {
+            searchUsers(1);
+        }
+
+        async function searchUsers(page = 1, scrollTop = false) {
+            currentPage = Math.max(1, parseInt(page, 10) || 1);
             const query = document.getElementById('searchQuery').value.trim();
-            let req = sb.from('profiles').select('*').is('deleted_at', null).order('email', { ascending: true }).limit(50);
+            const planFilter = document.getElementById('planFilter').value;
+
+            const from = (currentPage - 1) * PAGE_SIZE;
+            const to = from + PAGE_SIZE - 1;
+
+            document.getElementById('resultsSummaryTop').textContent = 'Buscando usuários...';
+
+            let req = sb
+                .from('profiles')
+                .select('*', { count: 'exact' })
+                .is('deleted_at', null)
+                .order('created_at', { ascending: false })
+                .range(from, to);
+
+            if (planFilter === 'BLOCKED') {
+                req = req.eq('is_blocked', true);
+            } else if (planFilter !== 'ALL') {
+                req = req.eq('plan_type', planFilter);
+            }
 
             if (query !== '') {
                 const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(query);
                 req = req.or(`email.ilike.%${query}%,full_name.ilike.%${query}%${isUuid ? `,id.eq.${query}` : ''}`);
             }
 
-            const { data, error } = await req;
+            const { data, count, error } = await req;
             if (error) {
                 alert('Erro na busca: ' + error.message);
                 return;
             }
-            renderUsers(data || []);
+
+            totalUsersCount = count ?? 0;
+            totalPagesCount = Math.max(1, Math.ceil(totalUsersCount / PAGE_SIZE));
+
+            if (currentPage > totalPagesCount && totalUsersCount > 0) {
+                return searchUsers(totalPagesCount, scrollTop);
+            }
+
+            currentUsersPageCache = data || [];
+            renderUsers(currentUsersPageCache);
+            renderPaginationControls();
+
+            if (scrollTop) {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        }
+
+        function jumpToPage() {
+            const input = document.getElementById('jumpPageInput');
+            const target = parseInt(input.value, 10);
+            if (!target || target < 1 || target > totalPagesCount) {
+                alert(`Informe uma página entre 1 e ${totalPagesCount}.`);
+                return;
+            }
+            searchUsers(target, true);
+        }
+
+        function renderPaginationControls() {
+            const startIdx = totalUsersCount === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+            const endIdx = Math.min(currentPage * PAGE_SIZE, totalUsersCount);
+            const totalFormatted = totalUsersCount.toLocaleString('pt-BR');
+            const summaryText = totalUsersCount === 0
+                ? '0 usuários encontrados'
+                : `Mostrando ${startIdx.toLocaleString('pt-BR')}–${endIdx.toLocaleString('pt-BR')} de ${totalFormatted} usuários (Página ${currentPage} de ${totalPagesCount.toLocaleString('pt-BR')})`;
+
+            document.getElementById('resultsSummaryTop').textContent = summaryText;
+            document.getElementById('resultsSummaryBottom').textContent = summaryText;
+
+            const bottomBar = document.getElementById('paginationBottom');
+            bottomBar.classList.toggle('hidden', totalUsersCount === 0);
+            document.getElementById('jumpPageInput').max = totalPagesCount;
+            document.getElementById('jumpPageInput').value = currentPage;
+
+            const html = buildWindowedPaginationHtml(currentPage, totalPagesCount, 'searchUsers');
+            document.getElementById('paginationControlsTop').innerHTML = html;
+            document.getElementById('paginationControlsBottom').innerHTML = html;
+        }
+
+        function buildWindowedPaginationHtml(currPage, maxPages, callbackFnName) {
+            if (maxPages <= 1) return '';
+
+            const btnBase = 'px-2.5 py-1 rounded border text-xs font-medium transition';
+            const btnNormal = `${btnBase} bg-bgApp border-borderApp text-textApp hover:border-accentApp`;
+            const btnActive = `${btnBase} bg-accentApp border-accentApp text-bgApp font-bold`;
+            const btnDisabled = `${btnBase} bg-bgApp/40 border-borderApp/50 text-mutedApp/40 cursor-not-allowed`;
+
+            let parts = [];
+
+            if (currPage > 1) {
+                parts.push(`<button onclick="${callbackFnName}(1, true)" class="${btnNormal}" title="Primeira página">«</button>`);
+                parts.push(`<button onclick="${callbackFnName}(${currPage - 1}, true)" class="${btnNormal}">‹ Anterior</button>`);
+            } else {
+                parts.push(`<button disabled class="${btnDisabled}">«</button>`);
+                parts.push(`<button disabled class="${btnDisabled}">‹ Anterior</button>`);
+            }
+
+            const delta = 2;
+            const rangeStart = Math.max(1, currPage - delta);
+            const rangeEnd = Math.min(maxPages, currPage + delta);
+
+            if (rangeStart > 1) {
+                parts.push(`<button onclick="${callbackFnName}(1, true)" class="${btnNormal}">1</button>`);
+                if (rangeStart > 2) {
+                    parts.push(`<span class="px-1 text-mutedApp text-xs">…</span>`);
+                }
+            }
+
+            for (let p = rangeStart; p <= rangeEnd; p++) {
+                parts.push(
+                    `<button onclick="${callbackFnName}(${p}, true)" class="${p === currPage ? btnActive : btnNormal}">${p}</button>`
+                );
+            }
+
+            if (rangeEnd < maxPages) {
+                if (rangeEnd < maxPages - 1) {
+                    parts.push(`<span class="px-1 text-mutedApp text-xs">…</span>`);
+                }
+                parts.push(`<button onclick="${callbackFnName}(${maxPages}, true)" class="${btnNormal}">${maxPages}</button>`);
+            }
+
+            if (currPage < maxPages) {
+                parts.push(`<button onclick="${callbackFnName}(${currPage + 1}, true)" class="${btnNormal}">Próxima ›</button>`);
+                parts.push(`<button onclick="${callbackFnName}(${maxPages}, true)" class="${btnNormal}" title="Última página">»</button>`);
+            } else {
+                parts.push(`<button disabled class="${btnDisabled}">Próxima ›</button>`);
+                parts.push(`<button disabled class="${btnDisabled}">»</button>`);
+            }
+
+            return parts.join('');
+        }
+
+        function getPlanBadgeClasses(planType) {
+            const p = String(planType || 'free').toLowerCase();
+            if (p === 'premium') return 'bg-green-500/15 text-green-400 border-green-500/30';
+            if (p === 'voucher') return 'bg-purple-500/15 text-purple-300 border-purple-500/30';
+            if (p === 'trial') return 'bg-sky-500/15 text-sky-300 border-sky-500/30';
+            return 'bg-slate-500/15 text-slate-300 border-slate-500/30';
+        }
+
+        function getRoleBadgeHtml(role) {
+            if (role === 'admin') return '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">ADMIN</span>';
+            if (role === 'auditor') return '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">AUDITOR</span>';
+            if (role === 'tester') return '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">TESTER</span>';
+            return '';
         }
 
         function renderUsers(users) {
@@ -231,7 +818,7 @@
             if (users.length === 0) {
                 list.innerHTML = `
                     <div class="bg-cardApp border border-borderApp p-8 rounded-xl text-center">
-                        <p class="text-mutedApp">Nenhum usuário encontrado.</p>
+                        <p class="text-mutedApp">Nenhum usuário encontrado para este filtro.</p>
                     </div>`;
                 return;
             }
@@ -239,42 +826,54 @@
             users.forEach(u => {
                 const card = document.createElement('div');
                 const isBlocked = Boolean(u.is_blocked);
-                const borderClass = isBlocked ? 'border-red-500/50' : 'border-borderApp';
+                const borderClass = isBlocked ? 'border-red-500/50 hover:border-red-400' : 'border-borderApp hover:border-accentApp/70';
                 const bgClass = isBlocked ? 'bg-red-500/5' : 'bg-cardApp';
 
-                card.className = `p-5 border rounded-xl shadow-sm ${bgClass} ${borderClass} flex flex-col gap-3 transition`;
+                card.className = `p-5 border rounded-xl shadow-sm ${bgClass} ${borderClass} flex flex-col gap-3 transition cursor-pointer`;
+                card.onclick = () => openUserProfile(u.id);
 
-                const expDate = u.subscription_expires_at || u.trial_ends_at
-                                ? new Date(u.subscription_expires_at || u.trial_ends_at).toLocaleDateString('pt-BR')
-                                : 'Desconhecido';
-
+                const effectiveExp = u.subscription_expires_at || u.trial_ends_at;
+                const expDate = effectiveExp ? formatDateBr(effectiveExp) : 'Desconhecido';
                 const planLabel = escapeHtml((u.plan_type || 'FREE').toUpperCase());
+                const planBadgeCls = getPlanBadgeClasses(u.plan_type);
+                const userLabelJs = escapeJs(`${u.full_name || 'Sem Nome'} (${u.email || u.id})`);
 
                 card.innerHTML = `
                     <div class="flex flex-col sm:flex-row justify-between items-start gap-3">
-                        <div>
-                            <h3 class="font-bold text-lg text-textApp">${escapeHtml(u.full_name || 'Usuário Sem Nome')}</h3>
-                            <p class="text-sm text-mutedApp">${escapeHtml(u.email || 'Sem email')}</p>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <h3 class="font-bold text-lg text-textApp hover:text-accentApp transition">${escapeHtml(u.full_name || 'Usuário Sem Nome')}</h3>
+                                ${getRoleBadgeHtml(u.role)}
+                            </div>
+                            <p class="text-sm text-mutedApp truncate">${escapeHtml(u.email || 'Sem email')}</p>
                         </div>
-                        <span class="text-xs font-semibold px-2.5 py-1 rounded bg-highlightApp text-accentApp border border-accentApp/20">
-                            PLANO: ${planLabel}
-                        </span>
+                        <div class="flex items-center gap-2 self-start">
+                            <span class="text-xs font-semibold px-2.5 py-1 rounded border ${planBadgeCls}">
+                                PLANO: ${planLabel}
+                            </span>
+                            <span class="text-xs text-accentApp font-semibold px-2.5 py-1 rounded bg-bgApp border border-borderApp">
+                                Ver Perfil →
+                            </span>
+                        </div>
                     </div>
-                    <hr class="border-borderApp my-1">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-mutedApp">
-                        <p><strong class="text-textApp">ID:</strong> <span class="font-mono text-xs">${escapeHtml(u.id)}</span></p>
+                    <hr class="border-borderApp my-0.5">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-sm text-mutedApp">
+                        <p class="truncate"><strong class="text-textApp">ID:</strong> <span class="font-mono text-xs">${escapeHtml(u.id)}</span></p>
                         <p><strong class="text-textApp">Status:</strong> ${isBlocked ? '<span class="text-red-400 font-bold">Bloqueado</span>' : '<span class="text-accentApp">Ativo</span>'}</p>
                         <p><strong class="text-textApp">Acesso até:</strong> ${escapeHtml(expDate)}</p>
-                        <p><strong class="text-textApp">Dias Promo:</strong> ${Number(u.trial_promo_days_used || 0)}</p>
+                        <p><strong class="text-textApp">Dias Promo:</strong> ${Number(u.trial_promo_days_used || 0)} / 28</p>
                     </div>
-                    <div class="flex flex-wrap gap-2 mt-2">
-                        <button onclick="openDaysModal('${escapeHtml(u.id)}')" class="text-sm bg-bgApp border border-accentApp text-accentApp font-medium px-4 py-1.5 rounded-lg hover:bg-accentApp hover:text-bgApp transition">
+                    <div class="flex flex-wrap gap-2 mt-1" onclick="event.stopPropagation()">
+                        <button onclick="openVoucherModal('${escapeJs(u.id)}', '${userLabelJs}')" class="text-xs sm:text-sm bg-purple-500/15 border border-purple-400/50 text-purple-300 font-medium px-3.5 py-1.5 rounded-lg hover:bg-purple-500 hover:text-white transition">
+                            🎟️ Aplicar Voucher
+                        </button>
+                        <button onclick="openDaysModal('${escapeJs(u.id)}', '${userLabelJs}')" class="text-xs sm:text-sm bg-bgApp border border-accentApp text-accentApp font-medium px-3.5 py-1.5 rounded-lg hover:bg-accentApp hover:text-bgApp transition">
                             + Dias Livres
                         </button>
-                        <button onclick="toggleBlock('${escapeHtml(u.id)}', ${!isBlocked})" class="text-sm border font-medium px-4 py-1.5 rounded-lg transition bg-orange-500/10 border-orange-500 text-orange-500 hover:bg-orange-500 hover:text-white">
+                        <button onclick="openBlockModal('${escapeJs(u.id)}', '${userLabelJs}', ${!isBlocked})" class="text-xs sm:text-sm border font-medium px-3.5 py-1.5 rounded-lg transition bg-orange-500/10 border-orange-500 text-orange-400 hover:bg-orange-500 hover:text-white">
                             ${isBlocked ? 'Desbloquear' : 'Bloquear'}
                         </button>
-                        <button onclick="deleteUser('${escapeHtml(u.id)}')" class="text-sm bg-red-500/10 border border-red-500 text-red-500 font-medium px-4 py-1.5 rounded-lg hover:bg-red-500 hover:text-white transition ml-auto">
+                        <button onclick="openDeleteModal('${escapeJs(u.id)}', '${userLabelJs}')" class="text-xs sm:text-sm bg-red-500/10 border border-red-500 text-red-400 font-medium px-3.5 py-1.5 rounded-lg hover:bg-red-500 hover:text-white transition ml-auto">
                             Excluir
                         </button>
                     </div>
@@ -283,14 +882,726 @@
             });
         }
 
-        // ==========================================
-        // AÇÕES ADMINISTRATIVAS
-        // ==========================================
+        // =========================================================================
+        // TELA DE INFORMAÇÕES GERAIS & HISTÓRICO DE ASSINATURAS DO USUÁRIO
+        // =========================================================================
+        function reloadCurrentProfile() {
+            if (activeProfileUserId) {
+                openUserProfile(activeProfileUserId, false);
+            }
+        }
 
-        function openDaysModal(id) {
+        async function openUserProfile(userId, pushUrlHash = true) {
+            activeProfileUserId = userId;
+            updateHeaderTabsUI('users');
+            if (pushUrlHash && window.location.hash !== `#user=${userId}`) {
+                history.pushState(null, '', `#user=${userId}`);
+            }
+
+            document.getElementById('dashboardScreen').classList.add('hidden');
+            document.getElementById('auditScreen').classList.add('hidden');
+            document.getElementById('userProfileScreen').classList.remove('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+
+            const container = document.getElementById('userProfileContent');
+            container.innerHTML = `
+                <div class="bg-cardApp border border-borderApp p-8 rounded-xl text-center">
+                    <p class="text-mutedApp">Carregando informações gerais e histórico do usuário...</p>
+                </div>
+            `;
+
+            const [
+                profileRes,
+                subEventsRes,
+                vouchersRes,
+                referredCommissionsRes,
+                myAffiliateRes,
+                vehiclesRes,
+                feedbacksRes
+            ] = await Promise.all([
+                sb.from('profiles').select('*').eq('id', userId).maybeSingle(),
+                sb.from('subscription_events').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(50),
+                sb.from('voucher_redemptions').select('*').eq('user_id', userId).is('deleted_at', null).order('redeemed_at', { ascending: false }),
+                sb.from('affiliate_commissions').select('*').eq('referred_user_id', userId).order('created_at', { ascending: false }),
+                sb.from('affiliates').select('*').eq('user_id', userId).maybeSingle(),
+                sb.from('user_vehicles').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
+                sb.from('user_feedback').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(20)
+            ]);
+
+            if (profileRes.error || !profileRes.data || profileRes.data.deleted_at) {
+                container.innerHTML = `
+                    <div class="bg-cardApp border border-red-500/40 p-8 rounded-xl text-center space-y-3">
+                        <p class="text-red-400 font-semibold">Não foi possível carregar este usuário (${escapeHtml(profileRes.error?.message || 'Usuário não encontrado ou já excluído')}).</p>
+                        <button onclick="backToUsersList()" class="px-4 py-2 bg-bgApp border border-borderApp rounded-lg text-sm">Voltar para Lista</button>
+                    </div>
+                `;
+                return;
+            }
+
+            activeProfileEmail = profileRes.data.email || '';
+
+            renderUserProfileDetail({
+                profile: profileRes.data,
+                subEvents: subEventsRes.error ? null : (subEventsRes.data || []),
+                voucherRedemptions: vouchersRes.data || [],
+                referredCommissions: referredCommissionsRes.data || [],
+                ownAffiliate: myAffiliateRes.data || null,
+                vehicles: vehiclesRes.data || [],
+                feedbacks: feedbacksRes.data || []
+            });
+        }
+
+        function describeSubscriptionEvent(ev) {
+            const t = String(ev.event_type || '').toUpperCase();
+            const reason = String(ev.cancel_reason || '').toUpperCase();
+
+            const reasonMap = {
+                'UNSUBSCRIBE': 'Usuário cancelou a renovação automática na Google Play',
+                'BILLING_ERROR': 'Falha na cobrança / cartão recusado na Google Play',
+                'CUSTOMER_SUPPORT': 'Cancelado / reembolsado via suporte ou estorno',
+                'DEVELOPER_INITIATED': 'Cancelado manualmente pelo desenvolvedor no Play Console',
+                'PRICE_INCREASE': 'Usuário não aceitou reajuste de preço',
+                'UNKNOWN': 'Motivo não informado pela loja'
+            };
+            const reasonText = reason ? (reasonMap[reason] || reason) : '';
+
+            switch (t) {
+                case 'INITIAL_PURCHASE':
+                    return { label: '1ª Compra / Assinatura', badge: 'bg-green-500/15 text-green-400 border-green-500/30', detail: 'Assinatura iniciada na Google Play' };
+                case 'RENEWAL':
+                    return { label: 'Renovação Paga', badge: 'bg-green-500/15 text-green-400 border-green-500/30', detail: 'Renovação periódica confirmada' };
+                case 'UNCANCELLATION':
+                    return { label: 'Reativação', badge: 'bg-sky-500/15 text-sky-300 border-sky-500/30', detail: 'Usuário reativou a renovação automática' };
+                case 'NON_RENEWING_PURCHASE':
+                    return { label: 'Compra Avulsa', badge: 'bg-green-500/15 text-green-400 border-green-500/30', detail: 'Compra sem renovação automática' };
+                case 'PRODUCT_CHANGE':
+                    return { label: 'Mudança de Plano', badge: 'bg-purple-500/15 text-purple-300 border-purple-500/30', detail: 'Alteração de produto na Google Play' };
+                case 'CANCELLATION':
+                    return { label: 'Cancelamento', badge: 'bg-amber-500/15 text-amber-300 border-amber-500/30', detail: reasonText || 'Renovação automática desativada' };
+                case 'BILLING_ISSUE':
+                    return { label: 'Falha de Pagamento', badge: 'bg-orange-500/15 text-orange-300 border-orange-500/30', detail: reasonText || 'Problema ao cobrar método de pagamento' };
+                case 'REFUND':
+                    return { label: 'Reembolso / Estorno', badge: 'bg-red-500/15 text-red-400 border-red-500/30', detail: reasonText || 'Valor estornado pela loja' };
+                case 'EXPIRATION':
+                    return { label: 'Assinatura Expirada', badge: 'bg-slate-500/20 text-slate-300 border-slate-500/30', detail: reasonText || 'Ciclo encerrado e acesso premium finalizado' };
+                default:
+                    return { label: t || 'Evento', badge: 'bg-slate-500/20 text-slate-300 border-slate-500/30', detail: reasonText || 'Evento sincronizado via Webhook' };
+            }
+        }
+
+        function buildUnifiedSubscriptionHistory(profile, subEvents, referredCommissions) {
+            const items = [];
+            const seenTxIds = new Set();
+
+            if (Array.isArray(subEvents)) {
+                subEvents.forEach(ev => {
+                    if (ev.rc_transaction_id) seenTxIds.add(ev.rc_transaction_id);
+                    items.push({
+                        date: ev.purchased_at || ev.created_at,
+                        event_type: ev.event_type,
+                        product_id: ev.product_id || 'Assinatura RiderApp',
+                        gross_amount_brl: ev.gross_amount_brl,
+                        environment: ev.environment || 'PRODUCTION',
+                        expiration_at: ev.expiration_at,
+                        cancel_reason: ev.cancel_reason,
+                        rc_transaction_id: ev.rc_transaction_id
+                    });
+                });
+            }
+
+            if (Array.isArray(referredCommissions)) {
+                referredCommissions.forEach(ac => {
+                    if (ac.rc_transaction_id && seenTxIds.has(ac.rc_transaction_id)) return;
+                    items.push({
+                        date: ac.created_at,
+                        event_type: ac.status === 'refunded' ? 'REFUND' : ac.event_type,
+                        product_id: `Parcela #${ac.installment_number || 1} (via Indicação)`,
+                        gross_amount_brl: ac.gross_amount_brl,
+                        environment: 'PRODUCTION',
+                        expiration_at: null,
+                        cancel_reason: ac.status === 'refunded' ? 'CUSTOMER_SUPPORT' : null,
+                        rc_transaction_id: ac.rc_transaction_id
+                    });
+                });
+            }
+
+            if (items.length === 0 && profile.first_paid_subscription_at) {
+                items.push({
+                    date: profile.first_paid_subscription_at,
+                    event_type: 'INITIAL_PURCHASE',
+                    product_id: 'Registro de 1ª Assinatura no Perfil',
+                    gross_amount_brl: null,
+                    environment: 'PRODUCTION',
+                    expiration_at: profile.subscription_expires_at,
+                    cancel_reason: null,
+                    rc_transaction_id: null
+                });
+            }
+
+            items.sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
+            return items;
+        }
+
+        function renderUserProfileDetail(ctx) {
+            const u = ctx.profile;
+            const isBlocked = Boolean(u.is_blocked);
+            const planLabel = escapeHtml((u.plan_type || 'FREE').toUpperCase());
+            const planBadgeCls = getPlanBadgeClasses(u.plan_type);
+            const userLabelJs = escapeJs(`${u.full_name || 'Sem Nome'} (${u.email || u.id})`);
+
+            const effectiveExpIso = u.subscription_expires_at || u.trial_ends_at;
+            const isAccessActive = effectiveExpIso ? (new Date(effectiveExpIso).getTime() > Date.now()) : false;
+
+            const historyItems = buildUnifiedSubscriptionHistory(u, ctx.subEvents, ctx.referredCommissions);
+
+            let subHistoryHtml = '';
+            if (historyItems.length === 0) {
+                subHistoryHtml = `
+                    <div class="bg-bgApp/60 border border-borderApp rounded-xl p-6 text-center">
+                        <p class="text-sm text-mutedApp">Nenhuma compra, renovação ou cancelamento da Google Play registrado para este usuário até o momento.</p>
+                    </div>
+                `;
+            } else {
+                subHistoryHtml = `
+                    <div class="overflow-x-auto border border-borderApp rounded-xl">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-bgApp text-mutedApp text-xs uppercase border-b border-borderApp">
+                                <tr>
+                                    <th class="p-3">Data</th>
+                                    <th class="p-3">Evento</th>
+                                    <th class="p-3">Produto / Detalhe</th>
+                                    <th class="p-3">Valor</th>
+                                    <th class="p-3">Validade Gerada</th>
+                                    <th class="p-3">Transação</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-borderApp">
+                                ${historyItems.map(item => {
+                                    const info = describeSubscriptionEvent(item);
+                                    const envBadge = item.environment === 'SANDBOX'
+                                        ? '<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">SANDBOX</span>'
+                                        : '';
+                                    const amountStr = (item.gross_amount_brl !== null && item.gross_amount_brl !== undefined && Number(item.gross_amount_brl) !== 0)
+                                        ? `R$ ${formatBrl(item.gross_amount_brl)}`
+                                        : '—';
+                                    return `
+                                        <tr class="hover:bg-bgApp/40">
+                                            <td class="p-3 whitespace-nowrap text-xs text-mutedApp">${escapeHtml(formatDateBr(item.date, true))}</td>
+                                            <td class="p-3 whitespace-nowrap">
+                                                <span class="text-xs font-semibold px-2.5 py-1 rounded border ${info.badge}">${escapeHtml(info.label)}</span>
+                                                ${envBadge}
+                                            </td>
+                                            <td class="p-3">
+                                                <div class="text-textApp font-medium text-xs">${escapeHtml(item.product_id || '—')}</div>
+                                                <div class="text-mutedApp text-xs">${escapeHtml(info.detail)}</div>
+                                            </td>
+                                            <td class="p-3 whitespace-nowrap font-semibold text-textApp text-xs">${escapeHtml(amountStr)}</td>
+                                            <td class="p-3 whitespace-nowrap text-xs text-mutedApp">${escapeHtml(formatDateBr(item.expiration_at, false))}</td>
+                                            <td class="p-3 whitespace-nowrap font-mono text-xs text-mutedApp">${escapeHtml(item.rc_transaction_id || '—')}</td>
+                                        </tr>
+                                    `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+            }
+
+            const vouchersHtml = ctx.voucherRedemptions.length === 0
+                ? `<p class="text-sm text-mutedApp bg-bgApp/60 border border-borderApp rounded-xl p-4">Nenhum voucher resgatado ou aplicado nesta conta.</p>`
+                : `
+                    <div class="overflow-x-auto border border-borderApp rounded-xl">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-bgApp text-mutedApp text-xs uppercase border-b border-borderApp">
+                                <tr>
+                                    <th class="p-3">Código do Voucher</th>
+                                    <th class="p-3">Dias Liberados</th>
+                                    <th class="p-3">Data da Aplicação</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-borderApp">
+                                ${ctx.voucherRedemptions.map(vr => `
+                                    <tr class="hover:bg-bgApp/40">
+                                        <td class="p-3 font-mono font-bold text-purple-300">${escapeHtml(vr.voucher_code)}</td>
+                                        <td class="p-3 text-accentApp font-semibold">+${Number(vr.days_granted || 0)} dias</td>
+                                        <td class="p-3 text-xs text-mutedApp">${escapeHtml(formatDateBr(vr.redeemed_at, true))}</td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+
+            const vehiclesHtml = ctx.vehicles.length === 0
+                ? `<p class="text-sm text-mutedApp">Nenhum veículo cadastrado na nuvem por este motorista.</p>`
+                : `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    ${ctx.vehicles.map(v => `
+                        <div class="bg-bgApp border border-borderApp rounded-lg p-3.5 text-xs space-y-1">
+                            <div class="flex justify-between items-center">
+                                <strong class="text-textApp text-sm">${escapeHtml(v.nickname || v.model || v.vehicle_type)}</strong>
+                                <span class="px-2 py-0.5 rounded bg-cardApp border border-borderApp text-mutedApp font-semibold">${escapeHtml(v.vehicle_type)}</span>
+                            </div>
+                            <p class="text-mutedApp">Modelo: <span class="text-textApp">${escapeHtml(v.model || '—')}</span> • Placa: <span class="font-mono text-textApp">${escapeHtml(v.license_plate || '—')}</span></p>
+                            <p class="text-mutedApp">Metas mínimas: <span class="text-accentApp">R$ ${formatBrl(v.min_fare_per_km_brl)}/km</span> • <span class="text-accentApp">R$ ${formatBrl(v.min_fare_per_hour_brl)}/h</span></p>
+                        </div>
+                    `).join('')}
+                </div>`;
+
+            const feedbacksHtml = ctx.feedbacks.length === 0
+                ? `<p class="text-sm text-mutedApp">Nenhum feedback ou relato enviado no app.</p>`
+                : `<div class="space-y-2.5">
+                    ${ctx.feedbacks.map(fb => `
+                        <div class="bg-bgApp border border-borderApp rounded-lg p-3.5 text-xs space-y-1.5">
+                            <div class="flex flex-wrap justify-between items-center gap-2">
+                                <span class="font-bold text-accentApp">${escapeHtml(fb.category)}</span>
+                                <span class="text-mutedApp">${escapeHtml(formatDateBr(fb.created_at, true))} • App v${escapeHtml(fb.app_version || '?')}</span>
+                            </div>
+                            <p class="text-textApp leading-relaxed">${escapeHtml(fb.message)}</p>
+                        </div>
+                    `).join('')}
+                </div>`;
+
+            const notesSectionHtml = currentOperatorRole === 'admin'
+                ? `
+                    <div class="pt-2">
+                        <label for="adminNotesInput" class="block text-xs text-mutedApp mb-1 font-semibold">Anotações Internas do Admin</label>
+                        <div class="flex gap-2">
+                            <input type="text" id="adminNotesInput" value="${escapeHtml(u.admin_notes || '')}" placeholder="Observações internas sobre este usuário..." class="flex-1 bg-bgApp border border-borderApp rounded-lg px-3 py-2 text-xs text-textApp focus:outline-none focus:border-accentApp">
+                            <button onclick="saveAdminNotes('${escapeJs(u.id)}')" class="bg-bgApp border border-borderApp hover:border-accentApp text-textApp text-xs font-semibold px-3.5 py-2 rounded-lg transition">
+                                Salvar Nota
+                            </button>
+                        </div>
+                    </div>
+                `
+                : (u.admin_notes ? `<div class="pt-2 text-xs"><span class="text-mutedApp block">Anotação Interna:</span><p class="text-textApp mt-0.5">${escapeHtml(u.admin_notes)}</p></div>` : '');
+
+            const container = document.getElementById('userProfileContent');
+            container.innerHTML = `
+                <!-- CABEÇALHO DO PERFIL & AÇÕES RÁPIDAS -->
+                <div class="bg-cardApp border ${isBlocked ? 'border-red-500/50' : 'border-borderApp'} rounded-2xl p-6 shadow-sm space-y-5">
+                    <div class="flex flex-col md:flex-row justify-between items-start gap-4">
+                        <div class="space-y-1">
+                            <div class="flex items-center gap-2.5 flex-wrap">
+                                <h2 class="text-2xl font-bold text-textApp">${escapeHtml(u.full_name || 'Usuário Sem Nome')}</h2>
+                                <span class="text-xs font-semibold px-2.5 py-1 rounded border ${planBadgeCls}">PLANO: ${planLabel}</span>
+                                <span class="text-xs font-semibold px-2.5 py-1 rounded border ${isBlocked ? 'bg-red-500/15 text-red-400 border-red-500/30' : 'bg-green-500/15 text-green-400 border-green-500/30'}">
+                                    ${isBlocked ? '🚫 BLOQUEADO' : '✅ CONTA ATIVA'}
+                                </span>
+                                <span class="text-xs font-semibold px-2.5 py-1 rounded bg-bgApp border border-borderApp text-mutedApp uppercase">
+                                    PERFIL: ${escapeHtml(u.role || 'driver')}
+                                </span>
+                            </div>
+                            <p class="text-mutedApp text-sm">${escapeHtml(u.email || 'Sem e-mail cadastrado')}</p>
+                            <div class="flex items-center gap-2 pt-1">
+                                <span class="font-mono text-xs text-mutedApp bg-bgApp px-2.5 py-1 rounded border border-borderApp">${escapeHtml(u.id)}</span>
+                                <button onclick="copyToClipboard('${escapeJs(u.id)}', 'ID do usuário copiado!')" class="text-xs text-accentApp hover:underline">Copiar ID</button>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap gap-2">
+                            <button onclick="openVoucherModal('${escapeJs(u.id)}', '${userLabelJs}')" class="text-sm bg-purple-500/15 border border-purple-400/50 text-purple-300 font-semibold px-4 py-2 rounded-lg hover:bg-purple-500 hover:text-white transition">
+                                🎟️ Aplicar Voucher
+                            </button>
+                            <button onclick="openDaysModal('${escapeJs(u.id)}', '${userLabelJs}')" class="text-sm bg-bgApp border border-accentApp text-accentApp font-semibold px-4 py-2 rounded-lg hover:bg-accentApp hover:text-bgApp transition">
+                                + Dias Livres
+                            </button>
+                            <button onclick="openBlockModal('${escapeJs(u.id)}', '${userLabelJs}', ${!isBlocked})" class="text-sm bg-orange-500/10 border border-orange-500 text-orange-400 font-semibold px-4 py-2 rounded-lg hover:bg-orange-500 hover:text-white transition">
+                                ${isBlocked ? 'Desbloquear' : 'Bloquear'}
+                            </button>
+                            <button onclick="openDeleteModal('${escapeJs(u.id)}', '${userLabelJs}')" class="text-sm bg-red-500/10 border border-red-500 text-red-400 font-semibold px-4 py-2 rounded-lg hover:bg-red-500 hover:text-white transition">
+                                Excluir
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- GRADE DE INFORMAÇÕES GERAIS DA CONTA -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="bg-cardApp border border-borderApp rounded-2xl p-6 space-y-4">
+                        <h3 class="text-base font-bold text-textApp border-b border-borderApp pb-2.5">📋 Informações Gerais & Validade</h3>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
+                            <div>
+                                <span class="text-xs text-mutedApp block">Cadastro criado em</span>
+                                <strong class="text-textApp">${escapeHtml(formatDateBr(u.created_at, true))}</strong>
+                            </div>
+                            <div>
+                                <span class="text-xs text-mutedApp block">Última atualização</span>
+                                <strong class="text-textApp">${escapeHtml(formatDateBr(u.updated_at, true))}</strong>
+                            </div>
+                            <div>
+                                <span class="text-xs text-mutedApp block">Fim do Trial Inicial</span>
+                                <strong class="text-textApp">${escapeHtml(formatDateBr(u.trial_ends_at, false))}</strong>
+                            </div>
+                            <div>
+                                <span class="text-xs text-mutedApp block">Assinatura / Voucher válido até</span>
+                                <strong class="${isAccessActive ? 'text-accentApp' : 'text-red-400'}">
+                                    ${escapeHtml(formatDateBr(u.subscription_expires_at || u.trial_ends_at, false))}
+                                    (${isAccessActive ? 'Vigente' : 'Expirado'})
+                                </strong>
+                            </div>
+                            <div>
+                                <span class="text-xs text-mutedApp block">1ª Assinatura Paga</span>
+                                <strong class="text-textApp">${escapeHtml(formatDateBr(u.first_paid_subscription_at, true))}</strong>
+                            </div>
+                            <div>
+                                <span class="text-xs text-mutedApp block">Dias Gratuitos Promocionais</span>
+                                <strong class="text-textApp">${Number(u.trial_promo_days_used || 0)} de 28 dias</strong>
+                            </div>
+                            <div class="sm:col-span-2">
+                                <span class="text-xs text-mutedApp block">Último Voucher / Código Registrado no Perfil</span>
+                                <strong class="font-mono text-purple-300">${escapeHtml(u.redeemed_voucher_code || 'Nenhum')}</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-cardApp border border-borderApp rounded-2xl p-6 space-y-4">
+                        <h3 class="text-base font-bold text-textApp border-b border-borderApp pb-2.5">📱 Dispositivo, Indicação & Notas</h3>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
+                            <div>
+                                <span class="text-xs text-mutedApp block">Aparelho Registrado</span>
+                                <strong class="text-textApp">${escapeHtml(u.registered_device_model || 'Não registrado')}</strong>
+                            </div>
+                            <div>
+                                <span class="text-xs text-mutedApp block">Trava Anti-Abuso de Aparelho</span>
+                                <strong class="${u.device_trial_blocked ? 'text-amber-300' : 'text-mutedApp'}">
+                                    ${u.device_trial_blocked ? '⚠️ Trial bloqueado (2ª conta no celular)' : 'Normal'}
+                                </strong>
+                            </div>
+                            <div>
+                                <span class="text-xs text-mutedApp block">Veio indicado pelo código</span>
+                                <strong class="font-mono text-textApp">${escapeHtml(u.referred_by_code || 'Orgânico (Sem código)')}</strong>
+                                ${u.referral_source ? `<span class="text-xs text-mutedApp block">via ${escapeHtml(u.referral_source)}</span>` : ''}
+                            </div>
+                            <div>
+                                <span class="text-xs text-mutedApp block">Código próprio de Parceiro/Indicador</span>
+                                <strong class="font-mono text-accentApp">
+                                    ${ctx.ownAffiliate ? `${escapeHtml(ctx.ownAffiliate.code)} (${ctx.ownAffiliate.partner_type === 'youtuber' ? 'YouTuber' : 'Motorista'})` : 'Ainda não gerado'}
+                                </strong>
+                            </div>
+                        </div>
+                        ${notesSectionHtml}
+                    </div>
+                </div>
+
+                <!-- HISTÓRICO DE ASSINATURAS, COMPRAS & CANCELAMENTOS -->
+                <div class="bg-cardApp border border-borderApp rounded-2xl p-6 space-y-4">
+                    <div class="border-b border-borderApp pb-3">
+                        <h3 class="text-base font-bold text-textApp">💳 Histórico de Assinaturas, Compras & Cancelamentos</h3>
+                        <p class="text-xs text-mutedApp mt-0.5">
+                            Espelho resumido dos eventos enviados pela Google Play via Webhook do RevenueCat (não substitui o painel financeiro do RevenueCat).
+                        </p>
+                    </div>
+
+                    ${subHistoryHtml}
+
+                    <div class="pt-2 space-y-2">
+                        <h4 class="text-sm font-bold text-textApp">🎟️ Histórico de Vouchers Aplicados</h4>
+                        ${vouchersHtml}
+                    </div>
+                </div>
+
+                <!-- VEÍCULOS E FEEDBACKS -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="bg-cardApp border border-borderApp rounded-2xl p-6 space-y-3">
+                        <h3 class="text-base font-bold text-textApp border-b border-borderApp pb-2.5">🏍️ Veículos na Garagem (${ctx.vehicles.length})</h3>
+                        ${vehiclesHtml}
+                    </div>
+                    <div class="bg-cardApp border border-borderApp rounded-2xl p-6 space-y-3">
+                        <h3 class="text-base font-bold text-textApp border-b border-borderApp pb-2.5">💬 Feedbacks Enviados no App (${ctx.feedbacks.length})</h3>
+                        ${feedbacksHtml}
+                    </div>
+                </div>
+            `;
+        }
+
+        async function saveAdminNotes(userId) {
+            const notes = document.getElementById('adminNotesInput').value.trim();
+            const { error } = await sb.from('profiles').update({ admin_notes: notes || null }).eq('id', userId);
+            if (error) {
+                alert('Erro ao salvar anotação: ' + error.message);
+            } else {
+                alert('Anotação salva com sucesso!');
+            }
+        }
+
+        // =========================================================================
+        // PÁGINA DE AUDITORIA (CONSULTA COM FILTROS DE DATA, HORA, USUÁRIO E AÇÃO)
+        // =========================================================================
+        function clearAuditFilters() {
+            document.getElementById('auditDateFilter').value = '';
+            document.getElementById('auditHourFilter').value = '';
+            document.getElementById('auditUserFilter').value = '';
+            document.getElementById('auditActionFilter').value = 'ALL';
+            searchAuditLogs(1);
+        }
+
+        function describeAuditAction(actionType) {
+            switch (actionType) {
+                case 'APPLY_VOUCHER':
+                    return { label: '🎟️ Voucher Aplicado', cls: 'bg-purple-500/15 text-purple-300 border-purple-500/30' };
+                case 'GRANT_FREE_DAYS':
+                    return { label: '➕ Dias Livres', cls: 'bg-green-500/15 text-green-400 border-green-500/30' };
+                case 'BLOCK_USER':
+                    return { label: '🚫 Conta Bloqueada', cls: 'bg-orange-500/15 text-orange-300 border-orange-500/30' };
+                case 'UNBLOCK_USER':
+                    return { label: '🔓 Conta Desbloqueada', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' };
+                case 'DELETE_USER':
+                    return { label: '🗑️ Conta Excluída', cls: 'bg-red-500/15 text-red-400 border-red-500/30' };
+                default:
+                    return { label: actionType || 'Ação', cls: 'bg-slate-500/20 text-slate-300 border-slate-500/30' };
+            }
+        }
+
+        async function searchAuditLogs(page = 1, scrollTop = false) {
+            auditCurrentPage = Math.max(1, parseInt(page, 10) || 1);
+
+            const dateVal = document.getElementById('auditDateFilter').value || null;
+            const hourRaw = document.getElementById('auditHourFilter').value;
+            const hourVal = hourRaw === '' ? null : parseInt(hourRaw, 10);
+            const userQuery = document.getElementById('auditUserFilter').value.trim() || null;
+            const actionVal = document.getElementById('auditActionFilter').value;
+            const tz = getBrowserTimezone();
+
+            document.getElementById('auditSummaryText').textContent = 'Buscando registros de auditoria...';
+
+            const { data, error } = await sb.rpc('admin_query_audit_logs', {
+                p_date: dateVal,
+                p_hour: hourVal,
+                p_user_query: userQuery,
+                p_action_type: actionVal === 'ALL' ? null : actionVal,
+                p_timezone: tz,
+                p_page: auditCurrentPage,
+                p_page_size: PAGE_SIZE
+            });
+
+            const container = document.getElementById('auditLogsContainer');
+
+            if (error) {
+                document.getElementById('auditSummaryText').textContent = 'Auditoria pendente de migração SQL';
+                container.innerHTML = `
+                    <div class="p-8 text-center space-y-2">
+                        <p class="text-amber-300 font-semibold text-sm">Execute o script SQL de Auditoria no Supabase para ativar o histórico auditado.</p>
+                        <p class="text-xs text-mutedApp">Arquivo: <span class="font-mono">supabase/migration_admin_audit_and_auditor_role.sql</span> (${escapeHtml(error.message)})</p>
+                    </div>
+                `;
+                return;
+            }
+
+            if (!data || data.success === false) {
+                alert('Erro ao carregar auditoria: ' + (data?.message || 'Erro desconhecido'));
+                return;
+            }
+
+            auditTotalCount = Number(data.total_count || 0);
+            auditTotalPages = Math.max(1, Math.ceil(auditTotalCount / PAGE_SIZE));
+            const items = data.items || [];
+
+            const startIdx = auditTotalCount === 0 ? 0 : (auditCurrentPage - 1) * PAGE_SIZE + 1;
+            const endIdx = Math.min(auditCurrentPage * PAGE_SIZE, auditTotalCount);
+            document.getElementById('auditSummaryText').textContent = auditTotalCount === 0
+                ? 'Nenhum registro de auditoria encontrado para os filtros informados.'
+                : `Mostrando ${startIdx.toLocaleString('pt-BR')}–${endIdx.toLocaleString('pt-BR')} de ${auditTotalCount.toLocaleString('pt-BR')} ações auditadas (Página ${auditCurrentPage} de ${auditTotalPages.toLocaleString('pt-BR')})`;
+
+            document.getElementById('auditPaginationControls').innerHTML =
+                buildWindowedPaginationHtml(auditCurrentPage, auditTotalPages, 'searchAuditLogs');
+
+            renderAuditLogsTable(items);
+
+            if (scrollTop) {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        }
+
+        function renderAuditLogsTable(items) {
+            const container = document.getElementById('auditLogsContainer');
+            if (!items || items.length === 0) {
+                container.innerHTML = `
+                    <div class="p-10 text-center">
+                        <p class="text-mutedApp text-sm">Nenhuma ação registrada neste período / filtro.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = `
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-bgApp text-mutedApp text-xs uppercase border-b border-borderApp">
+                            <tr>
+                                <th class="p-3.5">Data / Hora</th>
+                                <th class="p-3.5">Quem Executou</th>
+                                <th class="p-3.5">Ação</th>
+                                <th class="p-3.5">Usuário Afetado</th>
+                                <th class="p-3.5">Detalhes da Operação</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-borderApp">
+                            ${items.map(item => {
+                                const act = describeAuditAction(item.action_type);
+                                const actorRoleCls = item.actor_role === 'admin'
+                                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                                    : 'bg-sky-500/20 text-sky-300 border-sky-500/30';
+                                const canOpenTarget = item.action_type !== 'DELETE_USER' && item.target_user_id;
+                                const targetHtml = canOpenTarget
+                                    ? `<button onclick="openUserProfile('${escapeJs(item.target_user_id)}')" class="text-left group">
+                                            <div class="font-semibold text-textApp group-hover:text-accentApp transition text-xs">${escapeHtml(item.target_user_name || 'Sem Nome')} →</div>
+                                            <div class="text-mutedApp text-xs">${escapeHtml(item.target_user_email || '—')}</div>
+                                            <div class="font-mono text-[11px] text-mutedApp/70">${escapeHtml(item.target_user_id_text)}</div>
+                                       </button>`
+                                    : `<div>
+                                            <div class="font-semibold text-textApp text-xs">${escapeHtml(item.target_user_name || 'Usuário Excluído')}</div>
+                                            <div class="text-mutedApp text-xs">${escapeHtml(item.target_user_email || '—')}</div>
+                                            <div class="font-mono text-[11px] text-mutedApp/70">${escapeHtml(item.target_user_id_text)}</div>
+                                       </div>`;
+
+                                return `
+                                    <tr class="hover:bg-bgApp/40 align-top">
+                                        <td class="p-3.5 whitespace-nowrap text-xs text-textApp font-medium">
+                                            ${escapeHtml(formatDateBr(item.created_at, true, true))}
+                                        </td>
+                                        <td class="p-3.5">
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                <span class="font-semibold text-xs text-textApp">${escapeHtml(item.actor_name || 'Operador')}</span>
+                                                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border uppercase ${actorRoleCls}">${escapeHtml(item.actor_role || 'admin')}</span>
+                                            </div>
+                                            <div class="text-xs text-mutedApp">${escapeHtml(item.actor_email || '—')}</div>
+                                        </td>
+                                        <td class="p-3.5 whitespace-nowrap">
+                                            <span class="text-xs font-semibold px-2.5 py-1 rounded border ${act.cls}">${escapeHtml(act.label)}</span>
+                                        </td>
+                                        <td class="p-3.5">
+                                            ${targetHtml}
+                                        </td>
+                                        <td class="p-3.5 text-xs text-textApp leading-relaxed max-w-xs">
+                                            ${escapeHtml(item.summary || '—')}
+                                        </td>
+                                    </tr>
+                                `;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+        }
+
+        // =========================================================================
+        // MODAIS COM CONFIRMAÇÃO EXPLÍCITA DO QUE ESTÁ SENDO FEITO
+        // =========================================================================
+
+        // --- 1. APLICAR VOUCHER ---
+        function updateVoucherConfirmationText() {
+            const code = document.getElementById('voucherCodeInput').value.trim().toUpperCase();
+            const bypass = document.getElementById('voucherBypassCap').checked;
+            const summaryEl = document.getElementById('voucherConfirmationSummary');
+            const codeText = code ? `o voucher "${code}"` : 'o voucher selecionado';
+            const bypassText = bypass ? ' (ignorando o limite de 28 dias gratuitos)' : ' (respeitando a regra do voucher)';
+            summaryEl.textContent = `Você está aplicando ${codeText}${bypassText} na conta de ${selectedUserLabel}. Esta aplicação ficará gravada na Auditoria com seu usuário e data/hora.`;
+        }
+
+        async function openVoucherModal(userId, userLabel = '') {
+            selectedUserId = userId;
+            selectedUserLabel = userLabel || `ID ${userId}`;
+            document.getElementById('voucherModalUserLabel').textContent = selectedUserLabel;
+            document.getElementById('voucherCodeInput').value = '';
+            document.getElementById('voucherBypassCap').checked = false;
+            updateVoucherConfirmationText();
+            document.getElementById('voucherModal').classList.remove('hidden');
+
+            const select = document.getElementById('voucherSelect');
+            select.innerHTML = '<option value="">Carregando vouchers...</option>';
+
+            const { data, error } = await sb
+                .from('subscription_vouchers')
+                .select('*')
+                .eq('is_active', true)
+                .order('created_at', { ascending: false });
+
+            if (error) {
+                select.innerHTML = '<option value="">Digite o código manualmente abaixo</option>';
+                return;
+            }
+
+            cachedVouchers = data || [];
+            if (cachedVouchers.length === 0) {
+                select.innerHTML = '<option value="">Nenhum voucher ativo cadastrado</option>';
+            } else {
+                select.innerHTML = '<option value="">-- Escolha um voucher cadastrado --</option>' +
+                    cachedVouchers.map(v => {
+                        const capTag = v.bypass_max_cap ? 'VIP s/ teto' : 'Teto 28d';
+                        return `<option value="${escapeHtml(v.code)}">${escapeHtml(v.code)} — +${v.days_granted}d (${v.used_count}/${v.max_uses} usos • ${capTag})</option>`;
+                    }).join('');
+            }
+        }
+
+        function onVoucherSelectChange() {
+            const val = document.getElementById('voucherSelect').value;
+            if (val) {
+                document.getElementById('voucherCodeInput').value = val;
+                updateVoucherConfirmationText();
+            }
+        }
+
+        function closeVoucherModal() {
+            selectedUserId = null;
+            document.getElementById('voucherModal').classList.add('hidden');
+        }
+
+        async function confirmApplyVoucher() {
+            const code = document.getElementById('voucherCodeInput').value.trim().toUpperCase();
+            const bypassCap = document.getElementById('voucherBypassCap').checked;
+
+            if (!selectedUserId || !code) {
+                alert('Selecione ou digite um código de voucher válido.');
+                return;
+            }
+
+            const btn = document.getElementById('btnConfirmVoucher');
+            btn.disabled = true;
+            btn.textContent = 'Aplicando...';
+
+            try {
+                const { data, error } = await sb.rpc('admin_apply_voucher_to_user', {
+                    p_target_user_id: selectedUserId,
+                    p_voucher_code: code,
+                    p_bypass_cap: bypassCap
+                });
+
+                if (error || (data && data.success === false)) {
+                    alert('Não foi possível aplicar o voucher: ' + (error ? error.message : data.message));
+                } else {
+                    alert(data?.message || `Voucher ${code} aplicado com sucesso!`);
+                    const targetId = selectedUserId;
+                    closeVoucherModal();
+                    cachedVouchers = null;
+                    if (activeProfileUserId === targetId) {
+                        openUserProfile(targetId, false);
+                    } else {
+                        searchUsers(currentPage);
+                    }
+                }
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Confirmar e Aplicar Voucher';
+            }
+        }
+
+        // --- 2. ADICIONAR DIAS LIVRES ---
+        function updateDaysConfirmationText() {
+            const days = parseInt(document.getElementById('daysInput').value, 10) || 0;
+            const summaryEl = document.getElementById('daysConfirmationSummary');
+            summaryEl.textContent = `Você está concedendo +${days} dia(s) livre(s) de acesso na conta de ${selectedUserLabel}. Seu usuário e o horário exato serão gravados na Auditoria.`;
+        }
+
+        function openDaysModal(id, userLabel = '') {
             selectedUserId = id;
+            selectedUserLabel = userLabel || `ID ${id}`;
+            document.getElementById('daysModalUserLabel').textContent = selectedUserLabel;
+            document.getElementById('daysInput').value = '7';
+            document.getElementById('daysReasonInput').value = '';
+            updateDaysConfirmationText();
             document.getElementById('daysModal').classList.remove('hidden');
         }
+
         function closeDaysModal() {
             selectedUserId = null;
             document.getElementById('daysModal').classList.add('hidden');
@@ -298,62 +1609,172 @@
 
         async function confirmDays() {
             const days = parseInt(document.getElementById('daysInput').value, 10);
-            if (!days || days <= 0 || !selectedUserId) return;
+            const reason = document.getElementById('daysReasonInput').value.trim() || null;
+            if (!days || days <= 0 || !selectedUserId) {
+                alert('Informe uma quantidade válida de dias.');
+                return;
+            }
 
-            let { data, error } = await sb.rpc('admin_grant_subscription_days', {
-                p_target_user_id: selectedUserId,
-                p_days: days
-            });
+            const btn = document.getElementById('btnConfirmDays');
+            btn.disabled = true;
+            btn.textContent = 'Confirmando...';
 
-            if (error && error.code === 'PGRST202') {
-                const fallback = await sb.rpc('admin_grant_free_days', {
-                    p_user_id: selectedUserId,
-                    p_days: days
+            try {
+                const { data, error } = await sb.rpc('admin_grant_subscription_days', {
+                    p_target_user_id: selectedUserId,
+                    p_days: days,
+                    p_notes: reason
                 });
-                data = fallback.data;
-                error = fallback.error;
-            }
 
-            if (error || (data && data.success === false)) {
-                alert('Erro ao conceder dias: ' + (error ? error.message : data.message));
-            } else {
-                alert(days + ' dias adicionados com sucesso!');
-                closeDaysModal();
-                searchUsers();
-            }
-        }
-
-        async function toggleBlock(id, blockStatus) {
-            if (!confirm(`Tem certeza que deseja ${blockStatus ? 'BLOQUEAR' : 'DESBLOQUEAR'} este usuário?`)) return;
-
-            let { error } = await sb.rpc('admin_block_user', { p_user_id: id, p_block: blockStatus });
-            if (error && error.code === 'PGRST202') {
-                const fallback = await sb.from('profiles').update({ is_blocked: blockStatus }).eq('id', id);
-                error = fallback.error;
-            }
-
-            if (error) {
-                alert('Erro ao alterar bloqueio: ' + error.message);
-            } else {
-                searchUsers();
+                if (error || (data && data.success === false)) {
+                    alert('Erro ao conceder dias: ' + (error ? error.message : data.message));
+                } else {
+                    alert(data?.message || `+${days} dias adicionados com sucesso!`);
+                    const targetId = selectedUserId;
+                    closeDaysModal();
+                    if (activeProfileUserId === targetId) {
+                        openUserProfile(targetId, false);
+                    } else {
+                        searchUsers(currentPage);
+                    }
+                }
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Confirmar Concessão de Dias';
             }
         }
 
-        async function deleteUser(id) {
-            if (!confirm('CUIDADO: Tem certeza que deseja EXCLUIR DEFINITIVAMENTE a conta deste usuário? Esta ação não pode ser desfeita.')) return;
+        // --- 3. BLOQUEAR / DESBLOQUEAR CONTA ---
+        function openBlockModal(id, userLabel, shouldBlock) {
+            selectedUserId = id;
+            selectedUserLabel = userLabel || `ID ${id}`;
+            pendingBlockTargetStatus = Boolean(shouldBlock);
 
-            let { data, error } = await sb.rpc('admin_delete_user', { p_user_id: id });
-            if (error && error.code === 'PGRST202') {
-                const fallback = await sb.rpc('delete_user', { user_id: id });
-                data = fallback.data;
-                error = fallback.error;
+            document.getElementById('blockModalUserLabel').textContent = selectedUserLabel;
+            document.getElementById('blockReasonInput').value = '';
+
+            const card = document.getElementById('blockModalCard');
+            const title = document.getElementById('blockModalTitle');
+            const box = document.getElementById('blockSummaryBox');
+            const boxTitle = document.getElementById('blockSummaryTitle');
+            const summary = document.getElementById('blockConfirmationSummary');
+            const btn = document.getElementById('btnConfirmBlock');
+
+            if (pendingBlockTargetStatus) {
+                card.className = 'bg-cardApp border border-orange-500/60 p-6 rounded-2xl shadow-2xl w-full max-w-md space-y-4';
+                title.textContent = '🚫 Confirmar Bloqueio de Conta';
+                title.className = 'text-lg font-bold text-orange-400';
+                box.className = 'bg-orange-500/10 border border-orange-500/30 rounded-xl p-3.5 text-xs space-y-1';
+                boxTitle.className = 'text-orange-300 block uppercase tracking-wide text-[11px]';
+                summary.textContent = `Você está BLOQUEANDO o acesso da conta de ${selectedUserLabel}. O motorista ficará impedido de utilizar o aplicativo até ser desbloqueado. Esta ação será gravada na Auditoria com seu usuário e data/hora.`;
+                btn.textContent = 'Confirmar Bloqueio';
+                btn.className = 'px-4 py-2 bg-orange-500 text-white font-bold rounded-lg hover:brightness-110 transition text-sm';
+            } else {
+                card.className = 'bg-cardApp border border-accentApp/60 p-6 rounded-2xl shadow-2xl w-full max-w-md space-y-4';
+                title.textContent = '🔓 Confirmar Desbloqueio de Conta';
+                title.className = 'text-lg font-bold text-accentApp';
+                box.className = 'bg-accentApp/10 border border-accentApp/30 rounded-xl p-3.5 text-xs space-y-1';
+                boxTitle.className = 'text-accentApp block uppercase tracking-wide text-[11px]';
+                summary.textContent = `Você está DESBLOQUEANDO a conta de ${selectedUserLabel}. O acesso do motorista ao aplicativo será restabelecido imediatamente conforme o plano vigente. Esta ação será gravada na Auditoria com seu usuário e data/hora.`;
+                btn.textContent = 'Confirmar Desbloqueio';
+                btn.className = 'px-4 py-2 bg-accentApp text-bgApp font-bold rounded-lg hover:brightness-110 transition text-sm';
             }
 
-            if (error || (data && data.success === false)) {
-                alert('Erro ao excluir: ' + (error ? error.message : data.message));
-            } else {
-                alert('Usuário excluído com sucesso.');
-                searchUsers();
+            document.getElementById('blockModal').classList.remove('hidden');
+        }
+
+        function closeBlockModal() {
+            selectedUserId = null;
+            document.getElementById('blockModal').classList.add('hidden');
+        }
+
+        async function confirmToggleBlock() {
+            if (!selectedUserId) return;
+            const reason = document.getElementById('blockReasonInput').value.trim() || null;
+            const btn = document.getElementById('btnConfirmBlock');
+            btn.disabled = true;
+
+            try {
+                let { data, error } = await sb.rpc('admin_set_user_block_status', {
+                    p_target_user_id: selectedUserId,
+                    p_block: pendingBlockTargetStatus,
+                    p_reason: reason
+                });
+
+                // Fallback caso o script de auditoria ainda não tenha sido rodado no SQL
+                if (error && error.code === 'PGRST202') {
+                    const fb = await sb.from('profiles').update({ is_blocked: pendingBlockTargetStatus }).eq('id', selectedUserId);
+                    error = fb.error;
+                    data = { success: !fb.error };
+                }
+
+                if (error || (data && data.success === false)) {
+                    alert('Erro ao alterar bloqueio: ' + (error ? error.message : data.message));
+                } else {
+                    const targetId = selectedUserId;
+                    closeBlockModal();
+                    if (activeProfileUserId === targetId) {
+                        openUserProfile(targetId, false);
+                    } else {
+                        searchUsers(currentPage);
+                    }
+                }
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // --- 4. EXCLUIR CONTA DEFINITIVAMENTE ---
+        function openDeleteModal(id, userLabel) {
+            selectedUserId = id;
+            selectedUserLabel = userLabel || `ID ${id}`;
+            document.getElementById('deleteModalUserLabel').textContent = selectedUserLabel;
+            document.getElementById('deleteReasonInput').value = '';
+            document.getElementById('deleteConfirmationSummary').textContent =
+                `Você está EXCLUINDO DEFINITIVAMENTE a conta de ${selectedUserLabel} (ID: ${id}). O acesso será encerrado permanentemente, os veículos e feedbacks vinculados serão removidos e esta operação não poderá ser desfeita. Quem executou e o horário exato ficarão gravados na Auditoria.`;
+            document.getElementById('deleteModal').classList.remove('hidden');
+        }
+
+        function closeDeleteModal() {
+            selectedUserId = null;
+            document.getElementById('deleteModal').classList.add('hidden');
+        }
+
+        async function confirmDeleteUser() {
+            if (!selectedUserId) return;
+            const reason = document.getElementById('deleteReasonInput').value.trim() || null;
+            const btn = document.getElementById('btnConfirmDelete');
+            btn.disabled = true;
+            btn.textContent = 'Excluindo...';
+
+            try {
+                let { data, error } = await sb.rpc('admin_delete_user_audited', {
+                    p_target_user_id: selectedUserId,
+                    p_reason: reason
+                });
+
+                // Fallback caso o script de auditoria ainda não tenha sido rodado no SQL
+                if (error && error.code === 'PGRST202') {
+                    const fb = await sb.rpc('delete_user', { user_id: selectedUserId });
+                    data = fb.data;
+                    error = fb.error;
+                }
+
+                if (error || (data && data.success === false)) {
+                    alert('Erro ao excluir conta: ' + (error ? error.message : data.message));
+                } else {
+                    alert(data?.message || 'Conta excluída com sucesso.');
+                    const deletedId = selectedUserId;
+                    closeDeleteModal();
+                    if (activeProfileUserId === deletedId) {
+                        backToUsersList();
+                    } else {
+                        searchUsers(currentPage);
+                    }
+                }
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Confirmar Exclusão Definitiva';
             }
         }
     </script>
