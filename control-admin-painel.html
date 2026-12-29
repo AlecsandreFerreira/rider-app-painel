@@ -99,23 +99,37 @@
     <!-- ===================================================================== -->
     <div id="dashboardScreen" class="hidden p-4 md:p-6 max-w-6xl mx-auto space-y-5">
 
-        <div class="bg-cardApp border border-borderApp p-4 rounded-xl shadow-sm flex flex-col md:flex-row gap-3">
-            <label for="searchQuery" class="sr-only">Buscar usuários</label>
-            <input type="text" id="searchQuery" onkeydown="if(event.key==='Enter') startNewSearch()" placeholder="Buscar por e-mail, nome ou ID (UUID)" class="flex-1 bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp transition text-sm">
+        <div class="bg-cardApp border border-borderApp p-4 rounded-xl shadow-sm flex flex-col lg:flex-row gap-3">
+            <div class="flex-1">
+                <label for="searchQuery" class="sr-only">Buscar usuários</label>
+                <input type="text" id="searchQuery" onkeydown="if(event.key==='Enter') startNewSearch()" placeholder="Buscar por e-mail, nome ou ID (UUID)" class="w-full bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp transition text-sm">
+            </div>
 
-            <label for="planFilter" class="sr-only">Filtrar por plano</label>
-            <select id="planFilter" onchange="startNewSearch()" class="bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp transition text-sm">
-                <option value="ALL">Todos os Planos</option>
-                <option value="premium">Plano: PREMIUM</option>
-                <option value="trial">Plano: TRIAL</option>
-                <option value="voucher">Plano: VOUCHER</option>
-                <option value="free">Plano: FREE</option>
-                <option value="BLOCKED">Apenas Bloqueados</option>
-            </select>
+            <div class="sm:w-64">
+                <label for="macFilter" class="sr-only">Filtrar por endereço MAC</label>
+                <input type="text" id="macFilter" onkeydown="if(event.key==='Enter') startNewSearch()" placeholder="Filtrar MAC (ex: A4:F8:9C...)" class="w-full bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp transition text-sm font-mono">
+            </div>
 
-            <button onclick="startNewSearch()" class="bg-accentApp text-bgApp font-bold px-6 py-2.5 rounded-lg hover:brightness-110 transition text-sm">
-                Buscar
-            </button>
+            <div>
+                <label for="planFilter" class="sr-only">Filtrar por plano</label>
+                <select id="planFilter" onchange="startNewSearch()" class="w-full bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp transition text-sm">
+                    <option value="ALL">Todos os Planos</option>
+                    <option value="premium">Plano: PREMIUM</option>
+                    <option value="trial">Plano: TRIAL</option>
+                    <option value="voucher">Plano: VOUCHER</option>
+                    <option value="free">Plano: FREE</option>
+                    <option value="BLOCKED">Apenas Bloqueados</option>
+                </select>
+            </div>
+
+            <div class="flex gap-2">
+                <button onclick="startNewSearch()" class="flex-1 lg:flex-none bg-accentApp text-bgApp font-bold px-5 py-2.5 rounded-lg hover:brightness-110 transition text-sm">
+                    Buscar
+                </button>
+                <button onclick="clearUserFilters()" title="Limpar busca e filtro MAC" class="bg-bgApp border border-borderApp hover:border-mutedApp text-mutedApp hover:text-textApp font-medium px-3.5 py-2.5 rounded-lg transition text-sm">
+                    Limpar
+                </button>
+            </div>
         </div>
 
         <!-- RESUMO E PAGINAÇÃO SUPERIOR -->
@@ -470,6 +484,40 @@
             navigator.clipboard.writeText(text).then(() => alert(label));
         }
 
+        // Formata o identificador físico gravado do aparelho no padrão visual MAC (XX:XX:XX:XX:XX:XX)
+        function formatRecordedMac(fp) {
+            if (!fp) return null;
+            const raw = String(fp).trim();
+            if (!raw) return null;
+            if (/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(raw)) {
+                return raw.toUpperCase();
+            }
+            const hexOnly = raw.replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+            if (hexOnly.length >= 12) {
+                return hexOnly.slice(0, 12).match(/.{1,2}/g).join(':');
+            }
+            return raw.toUpperCase();
+        }
+
+        function filterByMacAddress(macOrFp) {
+            if (!macOrFp) return;
+            document.getElementById('searchQuery').value = '';
+            document.getElementById('planFilter').value = 'ALL';
+            document.getElementById('macFilter').value = macOrFp;
+            if (window.location.hash) {
+                history.pushState(null, '', window.location.pathname + window.location.search);
+            }
+            showUsersListScreen();
+            searchUsers(1, true);
+        }
+
+        function clearUserFilters() {
+            document.getElementById('searchQuery').value = '';
+            document.getElementById('macFilter').value = '';
+            document.getElementById('planFilter').value = 'ALL';
+            searchUsers(1, true);
+        }
+
         function getBrowserTimezone() {
             try {
                 return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
@@ -665,6 +713,8 @@
         async function searchUsers(page = 1, scrollTop = false) {
             currentPage = Math.max(1, parseInt(page, 10) || 1);
             const query = document.getElementById('searchQuery').value.trim();
+            const macRaw = document.getElementById('macFilter').value.trim();
+            const macNormalized = macRaw.replace(/[:\-\s]/g, '').toLowerCase();
             const planFilter = document.getElementById('planFilter').value;
 
             const from = (currentPage - 1) * PAGE_SIZE;
@@ -685,9 +735,19 @@
                 req = req.eq('plan_type', planFilter);
             }
 
+            if (macRaw !== '') {
+                if (macNormalized && macNormalized !== macRaw.toLowerCase()) {
+                    req = req.or(`registered_device_fingerprint.ilike.%${macNormalized}%,registered_device_fingerprint.ilike.%${macRaw}%`);
+                } else {
+                    req = req.ilike('registered_device_fingerprint', `%${macNormalized || macRaw}%`);
+                }
+            }
+
             if (query !== '') {
                 const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(query);
-                req = req.or(`email.ilike.%${query}%,full_name.ilike.%${query}%${isUuid ? `,id.eq.${query}` : ''}`);
+                const strippedQuery = query.replace(/[:\-\s]/g, '').toLowerCase();
+                const macClause = strippedQuery.length >= 6 ? `,registered_device_fingerprint.ilike.%${strippedQuery}%` : '';
+                req = req.or(`email.ilike.%${query}%,full_name.ilike.%${query}%${isUuid ? `,id.eq.${query}` : ''}${macClause}`);
             }
 
             const { data, count, error } = await req;
@@ -837,6 +897,11 @@
                 const planLabel = escapeHtml((u.plan_type || 'FREE').toUpperCase());
                 const planBadgeCls = getPlanBadgeClasses(u.plan_type);
                 const userLabelJs = escapeJs(`${u.full_name || 'Sem Nome'} (${u.email || u.id})`);
+                const macFormatted = formatRecordedMac(u.registered_device_fingerprint);
+                const macCellHtml = macFormatted
+                    ? `<span class="font-mono text-xs text-sky-300">${escapeHtml(macFormatted)}</span>
+                       <button onclick="event.stopPropagation(); filterByMacAddress('${escapeJs(macFormatted)}')" title="Filtrar todas as contas com este MAC" class="ml-1 text-[11px] text-accentApp hover:underline">Filtrar</button>`
+                    : `<span class="text-xs text-mutedApp/70">Não gravado</span>`;
 
                 card.innerHTML = `
                     <div class="flex flex-col sm:flex-row justify-between items-start gap-3">
@@ -857,8 +922,9 @@
                         </div>
                     </div>
                     <hr class="border-borderApp my-0.5">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-sm text-mutedApp">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-sm text-mutedApp">
                         <p class="truncate"><strong class="text-textApp">ID:</strong> <span class="font-mono text-xs">${escapeHtml(u.id)}</span></p>
+                        <p class="truncate"><strong class="text-textApp">MAC:</strong> ${macCellHtml}</p>
                         <p><strong class="text-textApp">Status:</strong> ${isBlocked ? '<span class="text-red-400 font-bold">Bloqueado</span>' : '<span class="text-accentApp">Ativo</span>'}</p>
                         <p><strong class="text-textApp">Acesso até:</strong> ${escapeHtml(expDate)}</p>
                         <p><strong class="text-textApp">Dias Promo:</strong> ${Number(u.trial_promo_days_used || 0)} / 28</p>
@@ -940,8 +1006,22 @@
 
             activeProfileEmail = profileRes.data.email || '';
 
+            // Busca outras contas (outros e-mails) que compartilharam o mesmo endereço MAC / ID físico de aparelho
+            let sameMacAccounts = [];
+            if (profileRes.data.registered_device_fingerprint) {
+                const { data: siblingAccounts } = await sb
+                    .from('profiles')
+                    .select('id, email, full_name, plan_type, is_blocked, created_at')
+                    .eq('registered_device_fingerprint', profileRes.data.registered_device_fingerprint)
+                    .neq('id', userId)
+                    .is('deleted_at', null)
+                    .order('created_at', { ascending: true });
+                sameMacAccounts = siblingAccounts || [];
+            }
+
             renderUserProfileDetail({
                 profile: profileRes.data,
+                sameMacAccounts,
                 subEvents: subEventsRes.error ? null : (subEventsRes.data || []),
                 voucherRedemptions: vouchersRes.data || [],
                 referredCommissions: referredCommissionsRes.data || [],
@@ -1255,10 +1335,55 @@
                     </div>
 
                     <div class="bg-cardApp border border-borderApp rounded-2xl p-6 space-y-4">
-                        <h3 class="text-base font-bold text-textApp border-b border-borderApp pb-2.5">📱 Dispositivo, Indicação & Notas</h3>
+                        <h3 class="text-base font-bold text-textApp border-b border-borderApp pb-2.5">📱 Dispositivo, Endereço MAC, Indicação & Notas</h3>
+
+                        <!-- BLOCO DO ENDEREÇO MAC / ID FÍSICO GRAVADO -->
+                        <div class="bg-bgApp border border-borderApp rounded-xl p-3.5 space-y-2">
+                            <div class="flex flex-wrap justify-between items-center gap-2">
+                                <span class="text-xs text-mutedApp font-semibold">Endereço MAC / ID Físico Gravado</span>
+                                ${u.registered_device_fingerprint ? `
+                                    <div class="flex items-center gap-2">
+                                        <button onclick="copyToClipboard('${escapeJs(formatRecordedMac(u.registered_device_fingerprint))}', 'Endereço MAC copiado!')" class="text-xs text-accentApp hover:underline font-medium">
+                                            Copiar MAC
+                                        </button>
+                                        <span class="text-borderApp">•</span>
+                                        <button onclick="filterByMacAddress('${escapeJs(u.registered_device_fingerprint)}')" class="text-xs bg-accentApp/15 text-accentApp border border-accentApp/30 px-2.5 py-0.5 rounded hover:bg-accentApp hover:text-bgApp transition font-semibold">
+                                            🔍 Filtrar Contas deste MAC
+                                        </button>
+                                    </div>
+                                ` : ''}
+                            </div>
+                            ${u.registered_device_fingerprint ? `
+                                <div class="font-mono text-base font-bold text-sky-300 tracking-wider">
+                                    ${escapeHtml(formatRecordedMac(u.registered_device_fingerprint))}
+                                </div>
+                                <div class="font-mono text-[11px] text-mutedApp break-all">
+                                    Hash completo do aparelho: ${escapeHtml(u.registered_device_fingerprint)}
+                                </div>
+                            ` : `
+                                <div class="text-sm text-mutedApp">Ainda não gravado (será registrado automaticamente quando o usuário abrir o app atualizado).</div>
+                            `}
+
+                            ${(ctx.sameMacAccounts && ctx.sameMacAccounts.length > 0) ? `
+                                <div class="mt-2 pt-2.5 border-t border-borderApp space-y-1.5">
+                                    <span class="text-xs font-bold text-amber-300 block">
+                                        ⚠️ Outros e-mails encontrados com este mesmo Endereço MAC (${ctx.sameMacAccounts.length}):
+                                    </span>
+                                    <div class="space-y-1">
+                                        ${ctx.sameMacAccounts.map(acc => `
+                                            <button onclick="openUserProfile('${escapeJs(acc.id)}')" class="w-full text-left flex flex-wrap justify-between items-center gap-2 bg-cardApp hover:border-accentApp border border-borderApp rounded-lg px-3 py-1.5 text-xs transition">
+                                                <span class="text-textApp font-medium truncate">${escapeHtml(acc.full_name || 'Sem Nome')} — <span class="text-sky-300">${escapeHtml(acc.email || acc.id)}</span></span>
+                                                <span class="text-[10px] uppercase px-2 py-0.5 rounded border ${getPlanBadgeClasses(acc.plan_type)}">${escapeHtml(acc.plan_type || 'free')}</span>
+                                            </button>
+                                        `).join('')}
+                                    </div>
+                                </div>
+                            ` : ''}
+                        </div>
+
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
                             <div>
-                                <span class="text-xs text-mutedApp block">Aparelho Registrado</span>
+                                <span class="text-xs text-mutedApp block">Modelo do Aparelho</span>
                                 <strong class="text-textApp">${escapeHtml(u.registered_device_model || 'Não registrado')}</strong>
                             </div>
                             <div>
