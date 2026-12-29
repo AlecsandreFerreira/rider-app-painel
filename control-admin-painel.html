@@ -74,7 +74,7 @@
                         <path fill="#EA4335" d="M -14.754 43.989 C -12.984 43.989 -11.404 44.599 -10.154 45.789 L -6.734 42.369 C -8.804 40.429 -11.514 39.239 -14.754 39.239 C -19.444 39.239 -23.494 41.939 -25.464 45.859 L -21.484 48.949 C -20.534 46.109 -17.884 43.989 -14.754 43.989 Z"/>
                     </g>
                 </svg>
-                Continuar com Google
+                <span id="btn-login-label">Continuar com Google</span>
             </button>
             <p id="login-error" class="text-red-400 text-sm text-center hidden p-2 mt-4 bg-red-400/10 rounded border border-red-400/20"></p>
         </div>
@@ -84,7 +84,7 @@
     <div id="dashboardScreen" class="hidden p-4 md:p-6 max-w-5xl mx-auto space-y-6">
 
         <div class="bg-cardApp border border-borderApp p-4 rounded-xl shadow-sm flex flex-col sm:flex-row gap-3">
-            <input type="text" id="searchQuery" placeholder="Buscar por email, nome ou ID" class="flex-1 bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp transition">
+            <input type="text" id="searchQuery" onkeydown="if(event.key==='Enter') searchUsers()" placeholder="Buscar por email, nome ou ID" class="flex-1 bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp transition">
             <button onclick="searchUsers()" class="bg-accentApp text-bgApp font-bold px-6 py-2.5 rounded-lg hover:brightness-110 transition">Buscar</button>
         </div>
 
@@ -109,55 +109,79 @@
 
     <script>
         // =========================================================================
-        // CONFIGURAÇÕES DO SUPABASE (Substitua pelos valores do seu projeto)
+        // CONFIGURAÇÕES DO SUPABASE
         // =========================================================================
-        const SUPABASE_URL = 'COLOQUE_SEU_SUPABASE_URL_AQUI';
-        const SUPABASE_ANON_KEY = 'COLOQUE_SEU_SUPABASE_ANON_KEY_AQUI';
-        const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        const SUPABASE_URL = 'https://yfhkghajwecmgawmyzce.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_W9b73z2v0b19ykwhSFzXjQ_QLXQ4yKg';
+        const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
         let selectedUserId = null;
+        let checkedUserId = null;
 
-        // VERIFICA SESSÃO AO ABRIR
-        window.onload = async () => {
-            if (SUPABASE_URL.includes('COLOQUE_SEU')) {
-                console.warn("Aviso: Configure o URL e a KEY do Supabase no arquivo index.html.");
+        function setLoginButtonLoading(isLoading) {
+            const btn = document.getElementById('btn-login');
+            const label = document.getElementById('btn-login-label');
+            if (btn) btn.disabled = isLoading;
+            if (label) label.textContent = isLoading ? 'Redirecionando...' : 'Continuar com Google';
+        }
+
+        function showLoginError(msg) {
+            const errorText = document.getElementById('login-error');
+            errorText.textContent = msg;
+            errorText.classList.remove('hidden');
+        }
+
+        // MONITORA SESSÃO E RETORNO DO GOOGLE OAUTH AUTOMATICAMENTE
+        sb.auth.onAuthStateChange((_event, session) => {
+            if (session?.user) {
+                if (checkedUserId !== session.user.id) {
+                    checkedUserId = session.user.id;
+                    checkAdminRole(session.user.id);
+                }
+            } else {
+                checkedUserId = null;
+                document.getElementById('loginScreen').classList.remove('hidden');
+                document.getElementById('headerNav').classList.add('hidden');
+                document.getElementById('dashboardScreen').classList.add('hidden');
+                setLoginButtonLoading(false);
             }
-            const { data } = await supabase.auth.getSession();
-            if (data.session) {
-                checkAdminRole(data.session.user.id);
-            }
-        };
+        });
 
         // LOGIN COM GOOGLE
         async function handleGoogleLogin() {
-            const btn = document.getElementById('btn-login');
             const errorText = document.getElementById('login-error');
-
-            btn.innerHTML = "Redirecionando...";
             errorText.classList.add('hidden');
 
-            const { data, error } = await supabase.auth.signInWithOAuth({
+            if (window.location.protocol === 'file:') {
+                showLoginError('O login Google OAuth não funciona abrindo o arquivo direto do PC (file://). Acesse pelo link publicado no GitHub Pages (HTTPS) ou localhost.');
+                return;
+            }
+
+            setLoginButtonLoading(true);
+            const redirectUrl = window.location.origin + window.location.pathname;
+
+            const { error } = await sb.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
-                    redirectTo: window.location.href
+                    redirectTo: redirectUrl
                 }
             });
 
             if (error) {
-                errorText.innerText = "Erro: " + error.message;
-                errorText.classList.remove('hidden');
-                btn.innerHTML = "Continuar com Google";
+                showLoginError('Erro: ' + error.message);
+                setLoginButtonLoading(false);
             }
         }
 
         // VERIFICA SE O USUÁRIO É ADMIN MESMO
         async function checkAdminRole(userId) {
-            const { data: profile, error } = await supabase.from('profiles').select('role').eq('id', userId).single();
+            const { data: profile, error } = await sb.from('profiles').select('role').eq('id', userId).single();
 
             if (error || !profile || profile.role !== 'admin') {
-                alert("Acesso Negado: Apenas administradores podem acessar o painel web.");
-                await supabase.auth.signOut();
-                document.getElementById('btn-login').innerHTML = "Continuar com Google";
+                alert('Acesso Negado: Apenas administradores podem acessar o painel web.');
+                checkedUserId = null;
+                await sb.auth.signOut();
+                setLoginButtonLoading(false);
             } else {
                 showDashboard();
             }
@@ -171,31 +195,38 @@
         }
 
         async function logout() {
-            await supabase.auth.signOut();
-            location.reload();
+            checkedUserId = null;
+            await sb.auth.signOut();
+            window.location.reload();
+        }
+
+        function escapeHtml(s) {
+            return String(s ?? '').replace(/[&<>"']/g, ch => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[ch]));
         }
 
         // BUSCA USUÁRIOS
         async function searchUsers() {
             const query = document.getElementById('searchQuery').value.trim();
-            let req = supabase.from('profiles').select('*').order('email', { ascending: true }).limit(50);
+            let req = sb.from('profiles').select('*').is('deleted_at', null).order('email', { ascending: true }).limit(50);
 
-            if (query !== "") {
-                // Busca por email OR nome. Usa eq caso a string pareça um UUID
-                req = req.or(`email.ilike.%${query}%,full_name.ilike.%${query}%${query.length === 36 ? `,id.eq.${query}` : ''}`);
+            if (query !== '') {
+                const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(query);
+                req = req.or(`email.ilike.%${query}%,full_name.ilike.%${query}%${isUuid ? `,id.eq.${query}` : ''}`);
             }
 
             const { data, error } = await req;
             if (error) {
-                alert("Erro na busca: " + error.message);
+                alert('Erro na busca: ' + error.message);
                 return;
             }
-            renderUsers(data);
+            renderUsers(data || []);
         }
 
         function renderUsers(users) {
             const list = document.getElementById('usersList');
-            list.innerHTML = "";
+            list.innerHTML = '';
 
             if (users.length === 0) {
                 list.innerHTML = `
@@ -207,8 +238,7 @@
 
             users.forEach(u => {
                 const card = document.createElement('div');
-                const isBlocked = u.is_blocked;
-                // Estilo especial se tiver bloqueado
+                const isBlocked = Boolean(u.is_blocked);
                 const borderClass = isBlocked ? 'border-red-500/50' : 'border-borderApp';
                 const bgClass = isBlocked ? 'bg-red-500/5' : 'bg-cardApp';
 
@@ -218,13 +248,13 @@
                                 ? new Date(u.subscription_expires_at || u.trial_ends_at).toLocaleDateString('pt-BR')
                                 : 'Desconhecido';
 
-                const planLabel = (u.plan_type || 'FREE').toUpperCase();
+                const planLabel = escapeHtml((u.plan_type || 'FREE').toUpperCase());
 
                 card.innerHTML = `
                     <div class="flex flex-col sm:flex-row justify-between items-start gap-3">
                         <div>
-                            <h3 class="font-bold text-lg text-textApp">${u.full_name || 'Usuário Sem Nome'}</h3>
-                            <p class="text-sm text-mutedApp">${u.email || 'Sem email'}</p>
+                            <h3 class="font-bold text-lg text-textApp">${escapeHtml(u.full_name || 'Usuário Sem Nome')}</h3>
+                            <p class="text-sm text-mutedApp">${escapeHtml(u.email || 'Sem email')}</p>
                         </div>
                         <span class="text-xs font-semibold px-2.5 py-1 rounded bg-highlightApp text-accentApp border border-accentApp/20">
                             PLANO: ${planLabel}
@@ -232,19 +262,19 @@
                     </div>
                     <hr class="border-borderApp my-1">
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-mutedApp">
-                        <p><strong class="text-textApp">ID:</strong> <span class="font-mono text-xs">${u.id}</span></p>
+                        <p><strong class="text-textApp">ID:</strong> <span class="font-mono text-xs">${escapeHtml(u.id)}</span></p>
                         <p><strong class="text-textApp">Status:</strong> ${isBlocked ? '<span class="text-red-400 font-bold">Bloqueado</span>' : '<span class="text-accentApp">Ativo</span>'}</p>
-                        <p><strong class="text-textApp">Acesso até:</strong> ${expDate}</p>
-                        <p><strong class="text-textApp">Dias Promo:</strong> ${u.trial_promo_days_used || 0}</p>
+                        <p><strong class="text-textApp">Acesso até:</strong> ${escapeHtml(expDate)}</p>
+                        <p><strong class="text-textApp">Dias Promo:</strong> ${Number(u.trial_promo_days_used || 0)}</p>
                     </div>
                     <div class="flex flex-wrap gap-2 mt-2">
-                        <button onclick="openDaysModal('${u.id}')" class="text-sm bg-bgApp border border-accentApp text-accentApp font-medium px-4 py-1.5 rounded-lg hover:bg-accentApp hover:text-bgApp transition">
+                        <button onclick="openDaysModal('${escapeHtml(u.id)}')" class="text-sm bg-bgApp border border-accentApp text-accentApp font-medium px-4 py-1.5 rounded-lg hover:bg-accentApp hover:text-bgApp transition">
                             + Dias Livres
                         </button>
-                        <button onclick="toggleBlock('${u.id}', ${!isBlocked})" class="text-sm border font-medium px-4 py-1.5 rounded-lg transition ${isBlocked ? 'bg-orange-500/10 border-orange-500 text-orange-500 hover:bg-orange-500 hover:text-white' : 'bg-orange-500/10 border-orange-500 text-orange-500 hover:bg-orange-500 hover:text-white'}">
+                        <button onclick="toggleBlock('${escapeHtml(u.id)}', ${!isBlocked})" class="text-sm border font-medium px-4 py-1.5 rounded-lg transition bg-orange-500/10 border-orange-500 text-orange-500 hover:bg-orange-500 hover:text-white">
                             ${isBlocked ? 'Desbloquear' : 'Bloquear'}
                         </button>
-                        <button onclick="deleteUser('${u.id}')" class="text-sm bg-red-500/10 border border-red-500 text-red-500 font-medium px-4 py-1.5 rounded-lg hover:bg-red-500 hover:text-white transition ml-auto">
+                        <button onclick="deleteUser('${escapeHtml(u.id)}')" class="text-sm bg-red-500/10 border border-red-500 text-red-500 font-medium px-4 py-1.5 rounded-lg hover:bg-red-500 hover:text-white transition ml-auto">
                             Excluir
                         </button>
                     </div>
@@ -254,7 +284,7 @@
         }
 
         // ==========================================
-        // AÇÕES (Exigem as RPCs cadastradas no SQL)
+        // AÇÕES ADMINISTRATIVAS
         // ==========================================
 
         function openDaysModal(id) {
@@ -267,14 +297,27 @@
         }
 
         async function confirmDays() {
-            const days = parseInt(document.getElementById('daysInput').value);
+            const days = parseInt(document.getElementById('daysInput').value, 10);
             if (!days || days <= 0 || !selectedUserId) return;
 
-            const { error } = await supabase.rpc('admin_grant_free_days', { p_user_id: selectedUserId, p_days: days });
-            if (error) {
-                alert("Erro ao conceder dias (A RPC foi criada no SQL?): " + error.message);
+            let { data, error } = await sb.rpc('admin_grant_subscription_days', {
+                p_target_user_id: selectedUserId,
+                p_days: days
+            });
+
+            if (error && error.code === 'PGRST202') {
+                const fallback = await sb.rpc('admin_grant_free_days', {
+                    p_user_id: selectedUserId,
+                    p_days: days
+                });
+                data = fallback.data;
+                error = fallback.error;
+            }
+
+            if (error || (data && data.success === false)) {
+                alert('Erro ao conceder dias: ' + (error ? error.message : data.message));
             } else {
-                alert(days + " dias adicionados com sucesso!");
+                alert(days + ' dias adicionados com sucesso!');
                 closeDaysModal();
                 searchUsers();
             }
@@ -282,21 +325,34 @@
 
         async function toggleBlock(id, blockStatus) {
             if (!confirm(`Tem certeza que deseja ${blockStatus ? 'BLOQUEAR' : 'DESBLOQUEAR'} este usuário?`)) return;
-            const { error } = await supabase.rpc('admin_block_user', { p_user_id: id, p_block: blockStatus });
+
+            let { error } = await sb.rpc('admin_block_user', { p_user_id: id, p_block: blockStatus });
+            if (error && error.code === 'PGRST202') {
+                const fallback = await sb.from('profiles').update({ is_blocked: blockStatus }).eq('id', id);
+                error = fallback.error;
+            }
+
             if (error) {
-                alert("Erro ao alterar bloqueio: " + error.message);
+                alert('Erro ao alterar bloqueio: ' + error.message);
             } else {
                 searchUsers();
             }
         }
 
         async function deleteUser(id) {
-            if (!confirm("CUIDADO: Tem certeza que deseja EXCLUIR DEFINITIVAMENTE a conta deste usuário? Esta ação não pode ser desfeita.")) return;
-            const { error } = await supabase.rpc('admin_delete_user', { p_user_id: id });
-            if (error) {
-                alert("Erro ao excluir (A RPC foi criada no SQL?): " + error.message);
+            if (!confirm('CUIDADO: Tem certeza que deseja EXCLUIR DEFINITIVAMENTE a conta deste usuário? Esta ação não pode ser desfeita.')) return;
+
+            let { data, error } = await sb.rpc('admin_delete_user', { p_user_id: id });
+            if (error && error.code === 'PGRST202') {
+                const fallback = await sb.rpc('delete_user', { user_id: id });
+                data = fallback.data;
+                error = fallback.error;
+            }
+
+            if (error || (data && data.success === false)) {
+                alert('Erro ao excluir: ' + (error ? error.message : data.message));
             } else {
-                alert("Usuário excluído com sucesso.");
+                alert('Usuário excluído com sucesso.');
                 searchUsers();
             }
         }
