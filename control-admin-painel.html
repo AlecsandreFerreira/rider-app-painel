@@ -197,8 +197,8 @@
                 </button>
             </div>
 
-            <!-- FILTROS DE AUDITORIA: DATA, HORA APROXIMADA (XX:00–XX:59), USUÁRIO E AÇÃO -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+            <!-- FILTROS DE AUDITORIA: DATA, HORA APROXIMADA, USUÁRIO, MAC E AÇÃO -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-1">
                 <div>
                     <label for="auditDateFilter" class="block text-xs text-mutedApp mb-1 font-semibold">Data</label>
                     <input type="date" id="auditDateFilter" onchange="searchAuditLogs(1)" class="w-full bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp text-sm">
@@ -238,6 +238,11 @@
                 <div>
                     <label for="auditUserFilter" class="block text-xs text-mutedApp mb-1 font-semibold">Usuário (Quem fez ou Alvo)</label>
                     <input type="text" id="auditUserFilter" onkeydown="if(event.key==='Enter') searchAuditLogs(1)" placeholder="Nome, e-mail ou ID..." class="w-full bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp text-sm">
+                </div>
+
+                <div>
+                    <label for="auditMacFilter" class="block text-xs text-mutedApp mb-1 font-semibold">Endereço MAC</label>
+                    <input type="text" id="auditMacFilter" onkeydown="if(event.key==='Enter') searchAuditLogs(1)" placeholder="Ex: A4:F8:9C..." class="w-full bg-bgApp border border-borderApp rounded-lg p-2.5 text-textApp focus:outline-none focus:border-accentApp text-sm font-mono">
                 </div>
 
                 <div>
@@ -1450,14 +1455,21 @@
         }
 
         // =========================================================================
-        // PÁGINA DE AUDITORIA (CONSULTA COM FILTROS DE DATA, HORA, USUÁRIO E AÇÃO)
+        // PÁGINA DE AUDITORIA (CONSULTA COM FILTROS DE DATA, HORA, USUÁRIO, MAC E AÇÃO)
         // =========================================================================
         function clearAuditFilters() {
             document.getElementById('auditDateFilter').value = '';
             document.getElementById('auditHourFilter').value = '';
             document.getElementById('auditUserFilter').value = '';
+            document.getElementById('auditMacFilter').value = '';
             document.getElementById('auditActionFilter').value = 'ALL';
             searchAuditLogs(1);
+        }
+
+        function filterAuditByMac(macOrFp) {
+            if (!macOrFp) return;
+            document.getElementById('auditMacFilter').value = macOrFp;
+            searchAuditLogs(1, true);
         }
 
         function describeAuditAction(actionType) {
@@ -1484,28 +1496,45 @@
             const hourRaw = document.getElementById('auditHourFilter').value;
             const hourVal = hourRaw === '' ? null : parseInt(hourRaw, 10);
             const userQuery = document.getElementById('auditUserFilter').value.trim() || null;
+            const macQuery = document.getElementById('auditMacFilter').value.trim() || null;
             const actionVal = document.getElementById('auditActionFilter').value;
             const tz = getBrowserTimezone();
 
             document.getElementById('auditSummaryText').textContent = 'Buscando registros de auditoria...';
 
-            const { data, error } = await sb.rpc('admin_query_audit_logs', {
+            let { data, error } = await sb.rpc('admin_query_audit_logs', {
                 p_date: dateVal,
                 p_hour: hourVal,
                 p_user_query: userQuery,
                 p_action_type: actionVal === 'ALL' ? null : actionVal,
                 p_timezone: tz,
                 p_page: auditCurrentPage,
-                p_page_size: PAGE_SIZE
+                p_page_size: PAGE_SIZE,
+                p_mac_query: macQuery
             });
+
+            // Compatibilidade caso a versão anterior da função (sem p_mac_query) ainda esteja ativa no SQL
+            if (error && error.code === 'PGRST202' && !macQuery) {
+                const fb = await sb.rpc('admin_query_audit_logs', {
+                    p_date: dateVal,
+                    p_hour: hourVal,
+                    p_user_query: userQuery,
+                    p_action_type: actionVal === 'ALL' ? null : actionVal,
+                    p_timezone: tz,
+                    p_page: auditCurrentPage,
+                    p_page_size: PAGE_SIZE
+                });
+                data = fb.data;
+                error = fb.error;
+            }
 
             const container = document.getElementById('auditLogsContainer');
 
             if (error) {
-                document.getElementById('auditSummaryText').textContent = 'Auditoria pendente de migração SQL';
+                document.getElementById('auditSummaryText').textContent = 'Auditoria pendente de atualização SQL';
                 container.innerHTML = `
                     <div class="p-8 text-center space-y-2">
-                        <p class="text-amber-300 font-semibold text-sm">Execute o script SQL de Auditoria no Supabase para ativar o histórico auditado.</p>
+                        <p class="text-amber-300 font-semibold text-sm">Execute o script SQL atualizado de Auditoria no Supabase para ativar a busca (incluindo filtro por MAC).</p>
                         <p class="text-xs text-mutedApp">Arquivo: <span class="font-mono">supabase/migration_admin_audit_and_auditor_role.sql</span> (${escapeHtml(error.message)})</p>
                     </div>
                 `;
@@ -1556,7 +1585,7 @@
                                 <th class="p-3.5">Data / Hora</th>
                                 <th class="p-3.5">Quem Executou</th>
                                 <th class="p-3.5">Ação</th>
-                                <th class="p-3.5">Usuário Afetado</th>
+                                <th class="p-3.5">Usuário Afetado & MAC</th>
                                 <th class="p-3.5">Detalhes da Operação</th>
                             </tr>
                         </thead>
@@ -1566,17 +1595,28 @@
                                 const actorRoleCls = item.actor_role === 'admin'
                                     ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
                                     : 'bg-sky-500/20 text-sky-300 border-sky-500/30';
+                                const targetMac = formatRecordedMac(item.target_device_fingerprint);
+                                const macBadgeHtml = targetMac
+                                    ? `<div class="flex items-center gap-1.5 mt-0.5">
+                                            <span class="font-mono text-[11px] text-sky-300">MAC: ${escapeHtml(targetMac)}</span>
+                                            <button onclick="filterAuditByMac('${escapeJs(targetMac)}')" class="text-[11px] text-accentApp hover:underline">Filtrar</button>
+                                       </div>`
+                                    : '';
                                 const canOpenTarget = item.action_type !== 'DELETE_USER' && item.target_user_id;
                                 const targetHtml = canOpenTarget
-                                    ? `<button onclick="openUserProfile('${escapeJs(item.target_user_id)}')" class="text-left group">
-                                            <div class="font-semibold text-textApp group-hover:text-accentApp transition text-xs">${escapeHtml(item.target_user_name || 'Sem Nome')} →</div>
-                                            <div class="text-mutedApp text-xs">${escapeHtml(item.target_user_email || '—')}</div>
-                                            <div class="font-mono text-[11px] text-mutedApp/70">${escapeHtml(item.target_user_id_text)}</div>
-                                       </button>`
+                                    ? `<div>
+                                            <button onclick="openUserProfile('${escapeJs(item.target_user_id)}')" class="text-left group">
+                                                <div class="font-semibold text-textApp group-hover:text-accentApp transition text-xs">${escapeHtml(item.target_user_name || 'Sem Nome')} →</div>
+                                                <div class="text-mutedApp text-xs">${escapeHtml(item.target_user_email || '—')}</div>
+                                                <div class="font-mono text-[11px] text-mutedApp/70">${escapeHtml(item.target_user_id_text)}</div>
+                                            </button>
+                                            ${macBadgeHtml}
+                                       </div>`
                                     : `<div>
                                             <div class="font-semibold text-textApp text-xs">${escapeHtml(item.target_user_name || 'Usuário Excluído')}</div>
                                             <div class="text-mutedApp text-xs">${escapeHtml(item.target_user_email || '—')}</div>
                                             <div class="font-mono text-[11px] text-mutedApp/70">${escapeHtml(item.target_user_id_text)}</div>
+                                            ${macBadgeHtml}
                                        </div>`;
 
                                 return `
